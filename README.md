@@ -38,6 +38,19 @@ tools: if your assistant doesn't have a native skills system, just paste
 the relevant `SKILL.md` into the conversation and say "follow this
 methodology."
 
+## November 30, 2026: safe tests, agent coordination, handoffs and gates
+
+| Skill | What it does | Use it for |
+|---|---|---|
+| [`hermetic-test-isolation`](skills/hermetic-test-isolation/SKILL.md) | Puts guards inside writers and senders, then tests that they refuse | Keeping test runs away from live data and real messages |
+| [`event-driven-agent-wakeups`](skills/event-driven-agent-wakeups/SKILL.md) | Wakes agents only on state changes and limits loops and storms | Replacing timer-driven agent polling |
+| [`parallel-agent-runtime-traps`](skills/parallel-agent-runtime-traps/SKILL.md) | Checks worktree access, process groups, sign-ins, prompts and timeouts | Parallel agent runs that stall or die together |
+| [`assisted-login-handoff`](skills/assisted-login-handoff/SKILL.md) | Hands sign-in challenges to the owner and stores only non-secret metadata | Connecting services without bypassing bot checks or MFA |
+| [`cold-outreach-send-gate`](skills/cold-outreach-send-gate/SKILL.md) | Passes or fails each draft before approval and sending | Reviewing agent-written outreach batches |
+| [`ephemeral-gpu-lease`](skills/ephemeral-gpu-lease/SKILL.md) | Enforces spend checks, expiring leases and confirmed termination | Stopping rented GPUs from being left to bill |
+| [`append-only-inbox-relay`](skills/append-only-inbox-relay/SKILL.md) | Reads past a cursor, sorts each message and advances only after recording | File-based coordination that skips or repeats messages |
+| [`agent-handoff-envelope`](skills/agent-handoff-envelope/SKILL.md) | Defines message fields, priorities, acknowledgements and verification | Handoffs between several agents |
+
 ## November 28, 2026: unattended jobs, paid tools, interface craft and honest readings
 
 | Skill | What it does | Use it for |

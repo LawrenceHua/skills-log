@@ -1,6 +1,68 @@
 {
-  "updated": "2026-11-28",
+  "updated": "2026-11-30",
   "weeks": [
+    {
+      "week": "2026-W49",
+      "date": "2026-11-30",
+      "skills": [
+        {
+          "name": "hermetic-test-isolation",
+          "slug": "hermetic-test-isolation",
+          "description": "Keep tests, self-tests and copies of a tool away from live data and real side effects by putting the guard inside the code that writes and sends, then proving the refusal paths with controls that can fail.",
+          "useFor": "Testing code that sends messages or changes shared state, especially on a machine where the live copy also runs.",
+          "path": "skills/hermetic-test-isolation"
+        },
+        {
+          "name": "event-driven-agent-wakeups",
+          "slug": "event-driven-agent-wakeups",
+          "description": "Replace timer-driven model polling with cheap deterministic sensors that wake an agent only on a real state change, with loop, depth, budget, cooldown and storm limits on agents waking each other.",
+          "useFor": "Cutting scheduled agent runs that find nothing new and preventing agents from triggering each other in loops.",
+          "path": "skills/event-driven-agent-wakeups"
+        },
+        {
+          "name": "parallel-agent-runtime-traps",
+          "slug": "parallel-agent-runtime-traps",
+          "description": "Preflight and diagnose operating-system and CLI traps in parallel coding-agent runs, including git worktree write access, shared process groups, expired sign-ins, hidden prompts, buffered output and mismatched timeouts.",
+          "useFor": "Parallel or detached agent runs that stall, return nothing or die when another run is stopped.",
+          "path": "skills/parallel-agent-runtime-traps"
+        },
+        {
+          "name": "assisted-login-handoff",
+          "slug": "assisted-login-handoff",
+          "description": "Handle a sign-in an agent needs by checking existing sessions read-only, handing any login, CAPTCHA or MFA step to the account owner in a visible browser, then verifying and recording only non-secret metadata.",
+          "useFor": "Connecting or renewing services without an agent handling passwords or getting around bot checks.",
+          "path": "skills/assisted-login-handoff"
+        },
+        {
+          "name": "cold-outreach-send-gate",
+          "slug": "cold-outreach-send-gate",
+          "description": "Check each cold outreach draft and follow-up before it is queued or sent, covering suppression, live links, promised proof pages, length, opt-out, sender identity, send window and human approval.",
+          "useFor": "Reviewing agent-written outreach batches before anything reaches a recipient.",
+          "path": "skills/cold-outreach-send-gate"
+        },
+        {
+          "name": "ephemeral-gpu-lease",
+          "slug": "ephemeral-gpu-lease",
+          "description": "Run rented GPU jobs as time-limited leases with a spend check before launch, one box per job, an external reaper for expired instances and provider-confirmed termination before the job counts as done.",
+          "useFor": "Agent-launched cloud GPU renders, evaluations and training runs that must not be left billing.",
+          "path": "skills/ephemeral-gpu-lease"
+        },
+        {
+          "name": "append-only-inbox-relay",
+          "slug": "append-only-inbox-relay",
+          "description": "Process a shared append-only agent inbox on a schedule by reading past a saved cursor, sorting each line into act, answer, route or ignore, replying with citations and advancing the cursor only after the work is recorded.",
+          "useFor": "File-based agent coordination where messages get skipped, answered twice or echoed after recovery.",
+          "path": "skills/append-only-inbox-relay"
+        },
+        {
+          "name": "agent-handoff-envelope",
+          "slug": "agent-handoff-envelope",
+          "description": "Give agent-to-agent messages a fixed record format with priority levels, an escalation ladder, required acknowledgement, a stated acceptance check and independent verification for high-risk work.",
+          "useFor": "Multi-agent setups with silent handoffs, duplicated work or decisions lost in chat.",
+          "path": "skills/agent-handoff-envelope"
+        }
+      ]
+    },
     {
       "week": "2026-W48",
       "date": "2026-11-28",
@@ -1835,6 +1897,11 @@
     {
       "date": "2026-11-28",
       "week": "2026-W48",
+      "outcome": "qualified-delta"
+    },
+    {
+      "date": "2026-11-30",
+      "week": "2026-W49",
       "outcome": "qualified-delta"
     }
   ]
