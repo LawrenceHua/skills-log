@@ -38,6 +38,21 @@ tools: if your assistant doesn't have a native skills system, just paste
 the relevant `SKILL.md` into the conversation and say "follow this
 methodology."
 
+## December 1, 2026: outages, queues, approvals, research and briefings
+
+| Skill | What it does | Use it for |
+|---|---|---|
+| [`llm-provider-outage-triage`](skills/llm-provider-outage-triage/SKILL.md) | Checks login and reset time read-only, hands sign-in walls to a person and names the fallback model | Rate limits, quota errors and expired logins |
+| [`agent-work-queue`](skills/agent-work-queue/SKILL.md) | Sorts work into now or later and claims deduplicated jobs within health and seat limits | Sharing machines and model subscriptions between agents |
+| [`headless-run-receipt-triage`](skills/headless-run-receipt-triage/SKILL.md) | Classifies unattended runs from small receipt files and exit codes | Finding what a large batch of agent runs really did |
+| [`production-first-red-ci-triage`](skills/production-first-red-ci-triage/SKILL.md) | Probes production, classifies the red check and limits the action per class | Telling an outage from a stale test or a sick runner |
+| [`delegated-approval-ledger`](skills/delegated-approval-ledger/SKILL.md) | Splits approvals into delegated and owner-only tiers and logs each decision | Moving routine work forward with provable approval |
+| [`research-source-ladder`](skills/research-source-ladder/SKILL.md) | Climbs from free current sources to paid deep research only as needed | Cited research briefs at a controlled cost |
+| [`narrated-data-briefing`](skills/narrated-data-briefing/SKILL.md) | Builds a page, captioned video and one-voice audio from one read-only payload | Daily briefings without invented numbers or voice drift |
+| [`floor-gated-design-scoring`](skills/floor-gated-design-scoring/SKILL.md) | Scores eight design dimensions with a minimum for each and checks rendered views | Grading and polishing interfaces |
+| [`freelance-opportunity-triage`](skills/freelance-opportunity-triage/SKILL.md) | Screens listings, drafts from a verified facts file and routes human-only steps | Agent-assisted gig and paid-study applications |
+| [`verbatim-instruction-intake`](skills/verbatim-instruction-intake/SKILL.md) | Records exact words, source and scope in one append-only queue | Capturing instructions and answers from any channel |
+
 ## November 30, 2026: safe tests, agent coordination, handoffs and gates
 
 | Skill | What it does | Use it for |

@@ -1,6 +1,82 @@
 {
-  "updated": "2026-11-30",
+  "updated": "2026-12-01",
   "weeks": [
+    {
+      "week": "2026-W49",
+      "date": "2026-12-01",
+      "skills": [
+        {
+          "name": "llm-provider-outage-triage",
+          "slug": "llm-provider-outage-triage",
+          "description": "When a model call hits a rate limit, quota, outage or sign-in error, check login and reset time read-only, hand sign-in walls to a human, and switch to a fallback model openly.",
+          "useFor": "Deciding whether a failed agent run is a login, quota or provider problem, and what to use until it recovers.",
+          "path": "skills/llm-provider-outage-triage"
+        },
+        {
+          "name": "agent-work-queue",
+          "slug": "agent-work-queue",
+          "description": "Decide whether agent work runs now or waits, write deduplicated jobs with priorities and acceptance checks, and let one orchestrator per machine claim them within health and seat limits.",
+          "useFor": "Sharing a few machines and limited model subscriptions across several agents without duplicate or competing runs.",
+          "path": "skills/agent-work-queue"
+        },
+        {
+          "name": "headless-run-receipt-triage",
+          "slug": "headless-run-receipt-triage",
+          "description": "Triage hundreds of unattended agent runs from a few small receipt files to see what returned, parked, timed out, was killed or never started, without reading prompts or transcripts.",
+          "useFor": "Finding out what a large batch of headless agent runs actually did and which ones to re-queue.",
+          "path": "skills/headless-run-receipt-triage"
+        },
+        {
+          "name": "production-first-red-ci-triage",
+          "slug": "production-first-red-ci-triage",
+          "description": "When a web project's build or monitor turns red, probe production directly, separate runner trouble, stale tests, real code defects and outages, and take only the action that class allows.",
+          "useFor": "Answering whether users are affected before rerunning, rewriting a test or declaring an outage.",
+          "path": "skills/production-first-red-ci-triage"
+        },
+        {
+          "name": "delegated-approval-ledger",
+          "slug": "delegated-approval-ledger",
+          "description": "Let one agent approve routine requests within written limits, reserve consequential ones for the owner, and log every decision in an append-only ledger with its evidence and scope.",
+          "useFor": "Keeping agent work moving on routine approvals while proving who approved each action and what it covered.",
+          "path": "skills/delegated-approval-ledger"
+        },
+        {
+          "name": "research-source-ladder",
+          "slug": "research-source-ladder",
+          "description": "Research outside facts by trying the cheapest current source first, climbing to deeper paid tools only when needed, and returning a short brief that separates cited facts from inference.",
+          "useFor": "Checking changing facts before a task without spending a deep research run on a simple lookup.",
+          "path": "skills/research-source-ladder"
+        },
+        {
+          "name": "narrated-data-briefing",
+          "slug": "narrated-data-briefing",
+          "description": "Build a daily briefing as a live page, a captioned video and a single-voice audio episode from the same read-only data, with checks that stop invented numbers and voice drift.",
+          "useFor": "Turning dashboards, repository activity and news into a short briefing you can read, watch or hear.",
+          "path": "skills/narrated-data-briefing"
+        },
+        {
+          "name": "floor-gated-design-scoring",
+          "slug": "floor-gated-design-scoring",
+          "description": "Grade a screen on eight weighted design dimensions, require a minimum in each as well as a high total, and confirm the score against rendered desktop and mobile views.",
+          "useFor": "Polishing or comparing interfaces without letting a high average hide one serious weakness.",
+          "path": "skills/floor-gated-design-scoring"
+        },
+        {
+          "name": "freelance-opportunity-triage",
+          "slug": "freelance-opportunity-triage",
+          "description": "Screen freelance jobs and paid studies against written disqualifiers, draft only claims backed by a verified profile file, and route every spend, signup and human-only step to the owner.",
+          "useFor": "Using an agent to find and draft applications without overstating experience or missing steps only you can do.",
+          "path": "skills/freelance-opportunity-triage"
+        },
+        {
+          "name": "verbatim-instruction-intake",
+          "slug": "verbatim-instruction-intake",
+          "description": "Capture a person's instructions and answers from any channel into one append-only queue with exact wording, source references, narrow scope and no duplicates.",
+          "useFor": "Stopping agents from losing, paraphrasing or widening what you told them through chat, voice or answer cards.",
+          "path": "skills/verbatim-instruction-intake"
+        }
+      ]
+    },
     {
       "week": "2026-W49",
       "date": "2026-11-30",
@@ -1901,6 +1977,11 @@
     },
     {
       "date": "2026-11-30",
+      "week": "2026-W49",
+      "outcome": "qualified-delta"
+    },
+    {
+      "date": "2026-12-01",
       "week": "2026-W49",
       "outcome": "qualified-delta"
     }
