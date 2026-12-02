@@ -38,6 +38,14 @@ tools: if your assistant doesn't have a native skills system, just paste
 the relevant `SKILL.md` into the conversation and say "follow this
 methodology."
 
+## December 2, 2026: contract checks, reboot readiness and merge gates
+
+| Skill | What it does | Use it for |
+|---|---|---|
+| [`producer-consumer-contract-check`](skills/producer-consumer-contract-check/SKILL.md) | Proves the real reader consumes what a producer emits, screens every alias key, finds schedule gaps and checks "nothing changed" claims against the diff | Shipping new payloads, guards and release summaries |
+| [`reboot-readiness-gates`](skills/reboot-readiness-gates/SKILL.md) | Checks for unpushed temp work and shutdown blockers before a restart, and refuses a healthy report until disk checks end and volumes truly mount | Restarting a workstation with external volumes and agent loops |
+| [`default-deny-merge-gate`](skills/default-deny-merge-gate/SKILL.md) | Refuses merges by default and allows them only with written authority, green checks at the exact commit, a head-bound review and a rollback | Letting agents merge or release without relaying approvals |
+
 ## December 1, 2026: outages, queues, approvals, research and briefings
 
 | Skill | What it does | Use it for |

@@ -1,6 +1,33 @@
 {
-  "updated": "2026-12-01",
+  "updated": "2026-12-02",
   "weeks": [
+    {
+      "week": "2026-W49",
+      "date": "2026-12-02",
+      "skills": [
+        {
+          "name": "producer-consumer-contract-check",
+          "slug": "producer-consumer-contract-check",
+          "description": "Prove the real consumer reads what a producer emits, screen every alias key, find schedule gaps around guards and check any 'nothing protected changed' claim against the actual diff.",
+          "useFor": "Shipping new payloads, notifications, guards and release summaries without silent drift between the two sides.",
+          "path": "skills/producer-consumer-contract-check"
+        },
+        {
+          "name": "reboot-readiness-gates",
+          "slug": "reboot-readiness-gates",
+          "description": "Before a restart, find unpushed work in temp folders and shutdown blockers; after boot, refuse to report healthy until disk checks finish, external volumes truly mount and services answer.",
+          "useFor": "Restarting a workstation with external volumes, worktrees and agent loops without losing work or declaring green early.",
+          "path": "skills/reboot-readiness-gates"
+        },
+        {
+          "name": "default-deny-merge-gate",
+          "slug": "default-deny-merge-gate",
+          "description": "Refuse agent merges and releases by default, allowing them only with written authority, green checks at the exact head commit, a head-bound review, first-hand approval and a stated rollback.",
+          "useFor": "Letting agents merge or release safely and routing everything else to a decision card.",
+          "path": "skills/default-deny-merge-gate"
+        }
+      ]
+    },
     {
       "week": "2026-W49",
       "date": "2026-12-01",
@@ -1982,6 +2009,11 @@
     },
     {
       "date": "2026-12-01",
+      "week": "2026-W49",
+      "outcome": "qualified-delta"
+    },
+    {
+      "date": "2026-12-02",
       "week": "2026-W49",
       "outcome": "qualified-delta"
     }
