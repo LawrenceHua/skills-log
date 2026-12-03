@@ -38,6 +38,18 @@ tools: if your assistant doesn't have a native skills system, just paste
 the relevant `SKILL.md` into the conversation and say "follow this
 methodology."
 
+## December 3, 2026: verification levels, safe verifier routing, intake and prompt loops
+
+| Skill | What it does | Use it for |
+|---|---|---|
+| [`mailbox-intake-triage`](skills/mailbox-intake-triage/SKILL.md) | Reads new mail read-only, drops one secret-free queue line per real item and alerts only on time-critical mail | Feeding a task queue from an inbox |
+| [`sandbox-aware-verification-split`](skills/sandbox-aware-verification-split/SKILL.md) | Sends socket and network checks to an unsandboxed verifier and lints evidence bundles before a gate | Verification rounds with suspicious refutations |
+| [`verified-work-loop`](skills/verified-work-loop/SKILL.md) | Runs multi-step work with a stated boundary, fresh verifiers, commit-bound proof and honest counts | Build, fix and audit tasks that need reproducible claims |
+| [`verification-ladder-spec-lock`](skills/verification-ladder-spec-lock/SKILL.md) | Defines five verification levels, locks the spec first and ratchets each caught bug into a test and probe | Separating "tests pass" from "works in production" |
+| [`classifier-model-admission-gate`](skills/classifier-model-admission-gate/SKILL.md) | Applies five gates before a small classifier model is admitted over code or a large model | Routing, triage and screening decisions |
+| [`json-story-motion-graphics-reel`](skills/json-story-motion-graphics-reel/SKILL.md) | Renders a vertical explainer from one JSON story with sourced cues, measured loudness and a receipt | Zero-cost designed videos from reports and metrics |
+| [`transcript-graded-prompt-improvement-loop`](skills/transcript-graded-prompt-improvement-loop/SKILL.md) | Grades real conversations and proposes gated, prompt-only fix pull requests | Fixing regressions in prompt-driven products |
+
 ## December 2, 2026: contract checks, reboot readiness and merge gates
 
 | Skill | What it does | Use it for |

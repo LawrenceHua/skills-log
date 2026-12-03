@@ -1,6 +1,61 @@
 {
-  "updated": "2026-12-02",
+  "updated": "2026-12-03",
   "weeks": [
+    {
+      "week": "2026-W49",
+      "date": "2026-12-03",
+      "skills": [
+        {
+          "name": "mailbox-intake-triage",
+          "slug": "mailbox-intake-triage",
+          "description": "Run a scheduled read-only mailbox pass that drops one secret-free intake line per real item with a bucket hint, derives its start time from receipts, and alerts the owner only for time-critical mail.",
+          "useFor": "Feeding a task queue from an inbox without duplicates, gaps, leaked codes or any ability to act on the mail.",
+          "path": "skills/mailbox-intake-triage"
+        },
+        {
+          "name": "sandbox-aware-verification-split",
+          "slug": "sandbox-aware-verification-split",
+          "description": "Route socket and network checks away from sandboxed reviewers so permission errors never become false refutations, and lint an evidence receipt bundle before handing it to an approval gate.",
+          "useFor": "Cross-model verification rounds that return suspicious refutations, and approval gates that keep refusing evidence.",
+          "path": "skills/sandbox-aware-verification-split"
+        },
+        {
+          "name": "verified-work-loop",
+          "slug": "verified-work-loop",
+          "description": "Carry multi-step work to a verified stop with a stated outcome and boundary, fresh-context verifiers, expected-versus-received fan-out counts, proof newer than the final commit and honest partial counts.",
+          "useFor": "Build, fix and audit tasks where a completion claim must be reproducible rather than asserted.",
+          "path": "skills/verified-work-loop"
+        },
+        {
+          "name": "verification-ladder-spec-lock",
+          "slug": "verification-ladder-spec-lock",
+          "description": "Define verified and done with a five-level ladder from spec lock to live production plus watchdog, lock the spec before building, and turn every caught bug into a permanent test and probe.",
+          "useFor": "Stopping local test passes from being reported as done, and cutting late rework by deciding acceptance up front.",
+          "path": "skills/verification-ladder-spec-lock"
+        },
+        {
+          "name": "classifier-model-admission-gate",
+          "slug": "classifier-model-admission-gate",
+          "description": "Decide whether a small fast classifier belongs in a feature using five ordered gates: deterministic code first, a bounded label set, input and modality fit, calibrated abstention and a three-way holdout benchmark.",
+          "useFor": "Choosing between a heuristic, a small model and a frontier model for routing, triage and screening decisions.",
+          "path": "skills/classifier-model-admission-gate"
+        },
+        {
+          "name": "json-story-motion-graphics-reel",
+          "slug": "json-story-motion-graphics-reel",
+          "description": "Build a designed vertical explainer video at zero generation cost from one JSON story, rendered in a headless browser, with sourced cues, measured loudness and a receipt binding the film to its inputs.",
+          "useFor": "Turning reports and metrics into short vertical films where every on-screen claim traces to a source.",
+          "path": "skills/json-story-motion-graphics-reel"
+        },
+        {
+          "name": "transcript-graded-prompt-improvement-loop",
+          "slug": "transcript-graded-prompt-improvement-loop",
+          "description": "Grade real conversations against a written spec and rubric, then propose small prompt-only fixes as pull requests that pass strict gates, a spend cap and a human merge decision.",
+          "useFor": "Catching and fixing quality regressions in voice, SMS and chat products whose behavior lives in prompt files.",
+          "path": "skills/transcript-graded-prompt-improvement-loop"
+        }
+      ]
+    },
     {
       "week": "2026-W49",
       "date": "2026-12-02",
@@ -2014,6 +2069,11 @@
     },
     {
       "date": "2026-12-02",
+      "week": "2026-W49",
+      "outcome": "qualified-delta"
+    },
+    {
+      "date": "2026-12-03",
       "week": "2026-W49",
       "outcome": "qualified-delta"
     }
