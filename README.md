@@ -38,6 +38,14 @@ tools: if your assistant doesn't have a native skills system, just paste
 the relevant `SKILL.md` into the conversation and say "follow this
 methodology."
 
+## December 4, 2026: cache invariants, defensive coding and identity fencing
+
+| Skill | What it does | Use it for |
+|---|---|---|
+| [`stale-while-revalidate-cache-invariants`](skills/stale-while-revalidate-cache-invariants/SKILL.md) | Enforces five invariants for stale-while-revalidate caches: split churn from writes, refresh expiry stamps, bounded rescue, epoch-guarded manual refresh and immediate tenant revalidation | Reviewing cached read paths that serve a last-known-good copy |
+| [`defensive-coding-invariants-checklist`](skills/defensive-coding-invariants-checklist/SKILL.md) | Pairs each trap in dedup hashing, time windows, outbound fetches and file or numeric gates with an invariant and a failing negative control | Reviewing dedup, retention, HTTP and subprocess code |
+| [`generation-fenced-identity-cache`](skills/generation-fenced-identity-cache/SKILL.md) | Fences cached identity with a monotonic generation, isolates coalesced waiters, snapshots per attempt and reaps whole process groups | Clients that can be re-paired, cancelled or retried |
+
 ## December 3, 2026: verification levels, safe verifier routing, intake and prompt loops
 
 | Skill | What it does | Use it for |

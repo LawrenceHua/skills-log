@@ -1,6 +1,33 @@
 {
-  "updated": "2026-12-03",
+  "updated": "2026-12-04",
   "weeks": [
+    {
+      "week": "2026-W49",
+      "date": "2026-12-04",
+      "skills": [
+        {
+          "name": "stale-while-revalidate-cache-invariants",
+          "slug": "stale-while-revalidate-cache-invariants",
+          "description": "Design and review stale-while-revalidate caches with a last-known-good copy so background churn never causes a thundering herd, the fallback never silently expires, manual refreshes cannot be overwritten by old workers and tenant changes apply at once.",
+          "useFor": "Reviewing cached read paths, view caches and multi-tenant APIs that serve a stale copy while refreshing in the background.",
+          "path": "skills/stale-while-revalidate-cache-invariants"
+        },
+        {
+          "name": "defensive-coding-invariants-checklist",
+          "slug": "defensive-coding-invariants-checklist",
+          "description": "Review dedup hashing, timestamp windowing, outbound fetch and circuit breakers, subprocess and file handling, and numeric thresholds against paired anti-pattern and invariant checks, each with a negative control that can fail.",
+          "useFor": "Writing or reviewing alert dedup, time-window queries, HTTP clients, file pipelines and automation gates.",
+          "path": "skills/defensive-coding-invariants-checklist"
+        },
+        {
+          "name": "generation-fenced-identity-cache",
+          "slug": "generation-fenced-identity-cache",
+          "description": "Keep a client's cached device or user identity correct across re-pairing, cancellation and retries with a monotonic generation, isolated coalesced waiters, per-attempt snapshots and process-group reaping on timeout.",
+          "useFor": "Clients that cache who they are and can be re-paired, cancelled or retried, plus heavy gates that need clean timeouts.",
+          "path": "skills/generation-fenced-identity-cache"
+        }
+      ]
+    },
     {
       "week": "2026-W49",
       "date": "2026-12-03",
@@ -2074,6 +2101,11 @@
     },
     {
       "date": "2026-12-03",
+      "week": "2026-W49",
+      "outcome": "qualified-delta"
+    },
+    {
+      "date": "2026-12-04",
       "week": "2026-W49",
       "outcome": "qualified-delta"
     }
