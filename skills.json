@@ -1,6 +1,40 @@
 {
-  "updated": "2026-12-04",
+  "updated": "2026-12-05",
   "weeks": [
+    {
+      "week": "2026-W49",
+      "date": "2026-12-05",
+      "skills": [
+        {
+          "name": "single-rerun-flake-triage",
+          "slug": "single-rerun-flake-triage",
+          "description": "Classify a red CI run as a transient runner or network flake, a stale test or a real defect, allow at most one tracked rerun per run ID and confirm recovery from an independent probe on the exact commit.",
+          "useFor": "Capping bot reruns of flaky CI and separating infrastructure noise from real regressions.",
+          "path": "skills/single-rerun-flake-triage"
+        },
+        {
+          "name": "cheapest-first-leak-sweep",
+          "slug": "cheapest-first-leak-sweep",
+          "description": "Run a read-only sweep for disk, orphan process, memory, secret, silent-job and false-completion leaks in cost order, with a finding threshold and a named fix owner for each row.",
+          "useFor": "Weekly hygiene passes on agent-heavy machines where nobody owns the slow leaks.",
+          "path": "skills/cheapest-first-leak-sweep"
+        },
+        {
+          "name": "idle-lane-keepalive",
+          "slug": "idle-lane-keepalive",
+          "description": "Check a long-running agent lane on a schedule, tell a real stall from done, out-of-budget or waiting-on-owner, and restart progress only through the lane's sanctioned takeover path.",
+          "useFor": "Keeping away-from-keyboard agent lanes moving without pushing finished or rate-limited ones.",
+          "path": "skills/idle-lane-keepalive"
+        },
+        {
+          "name": "signal-noise-dispatch-gate",
+          "slug": "signal-noise-dispatch-gate",
+          "description": "Label every task, alert or queue item as signal, bounded noise or drain-noise before dispatching an agent, keep at least 80 percent of effort on signal and report drift honestly.",
+          "useFor": "Triaging backlogs and agent briefs so a busy fleet ships outcomes instead of chatter.",
+          "path": "skills/signal-noise-dispatch-gate"
+        }
+      ]
+    },
     {
       "week": "2026-W49",
       "date": "2026-12-04",
@@ -2106,6 +2140,11 @@
     },
     {
       "date": "2026-12-04",
+      "week": "2026-W49",
+      "outcome": "qualified-delta"
+    },
+    {
+      "date": "2026-12-05",
       "week": "2026-W49",
       "outcome": "qualified-delta"
     }

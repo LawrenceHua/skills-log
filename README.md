@@ -38,6 +38,15 @@ tools: if your assistant doesn't have a native skills system, just paste
 the relevant `SKILL.md` into the conversation and say "follow this
 methodology."
 
+## December 5, 2026: flake reruns, leak sweeps, idle lanes and signal gating
+
+| Skill | What it does | Use it for |
+|---|---|---|
+| [`single-rerun-flake-triage`](skills/single-rerun-flake-triage/SKILL.md) | Classifies a red run as infrastructure, stale test or real defect, allows one tracked rerun per run ID and confirms recovery on the exact commit | Capping bot reruns of flaky CI |
+| [`cheapest-first-leak-sweep`](skills/cheapest-first-leak-sweep/SKILL.md) | Sweeps read-only for disk, process, memory, secret, silent-job and false-completion leaks in cost order with a named fix owner per row | Weekly hygiene on agent-heavy machines |
+| [`idle-lane-keepalive`](skills/idle-lane-keepalive/SKILL.md) | Separates a true stall from done, rate-limited or waiting lanes and resumes only through the sanctioned takeover path | Keeping away-from-keyboard lanes moving |
+| [`signal-noise-dispatch-gate`](skills/signal-noise-dispatch-gate/SKILL.md) | Labels work as signal, bounded noise or drain-noise before dispatch and keeps an honest 80/20 ratio | Triaging backlogs and agent briefs |
+
 ## December 4, 2026: cache invariants, defensive coding and identity fencing
 
 | Skill | What it does | Use it for |
