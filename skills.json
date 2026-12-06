@@ -1,6 +1,26 @@
 {
-  "updated": "2026-12-05",
+  "updated": "2026-12-06",
   "weeks": [
+    {
+      "week": "2026-W49",
+      "date": "2026-12-06",
+      "skills": [
+        {
+          "name": "locked-grader-ratchet-loop",
+          "slug": "locked-grader-ratchet-loop",
+          "description": "Optimize one target file against a deterministic scalar grader with a git ratchet, a hash-locked grader, held-out cases, a simplicity rule and a hard round cap, so an agent cannot game the score.",
+          "useFor": "Unattended tuning of a script, prompt, page or latency path where the score must not be gameable.",
+          "path": "skills/locked-grader-ratchet-loop"
+        },
+        {
+          "name": "detached-worktree-prepush-gate",
+          "slug": "detached-worktree-prepush-gate",
+          "description": "Verify the exact committed tree of a manifest-pinned static site in a clean detached worktree before pushing, so unhashed edits never reach a red CI run or a failed preview build.",
+          "useFor": "Pushing to repos with a content-manifest verifier and auditing auto-ship scripts that check the working tree instead of the commit.",
+          "path": "skills/detached-worktree-prepush-gate"
+        }
+      ]
+    },
     {
       "week": "2026-W49",
       "date": "2026-12-05",
@@ -2145,6 +2165,11 @@
     },
     {
       "date": "2026-12-05",
+      "week": "2026-W49",
+      "outcome": "qualified-delta"
+    },
+    {
+      "date": "2026-12-06",
       "week": "2026-W49",
       "outcome": "qualified-delta"
     }

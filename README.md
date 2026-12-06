@@ -38,6 +38,13 @@ tools: if your assistant doesn't have a native skills system, just paste
 the relevant `SKILL.md` into the conversation and say "follow this
 methodology."
 
+## December 6, 2026: ratchet optimization and committed-tree push gating
+
+| Skill | What it does | Use it for |
+|---|---|---|
+| [`locked-grader-ratchet-loop`](skills/locked-grader-ratchet-loop/SKILL.md) | Optimizes one target file against a hash-locked grader with git keep-or-revert, held-out cases, a simplicity rule and a round cap | Unattended tuning loops that cannot game their own score |
+| [`detached-worktree-prepush-gate`](skills/detached-worktree-prepush-gate/SKILL.md) | Verifies the exact committed tree of a manifest-pinned site in a clean detached worktree before push, then checks CI and the preview for that SHA | Avoiding red CI and failed previews from unhashed edits |
+
 ## December 5, 2026: flake reruns, leak sweeps, idle lanes and signal gating
 
 | Skill | What it does | Use it for |
