@@ -38,6 +38,18 @@ tools: if your assistant doesn't have a native skills system, just paste
 the relevant `SKILL.md` into the conversation and say "follow this
 methodology."
 
+## December 7, 2026: agent, browser and tool-loop guardrails, plus proof checks
+
+| Skill | What it does | Use it for |
+|---|---|---|
+| [`agent-minting-gate`](skills/agent-minting-gate/SKILL.md) | Tries reuse before creating an agent, then bounds its write scope, verifier, negative control, lifetime and path to permanence | Avoiding agent sprawl and self-grading helpers |
+| [`browser-agent-action-guardrails`](skills/browser-agent-action-guardrails/SKILL.md) | Enforces fact-ID-only answers, a human-only submit wall, default-deny clicks, live hit-testing and a tool-less planner | Building or auditing form-filling browser agents |
+| [`parallel-tool-call-safety`](skills/parallel-tool-call-safety/SKILL.md) | Parallelizes only all-read-only batches with ordered results, and stops timeout cascades | Adding concurrency to agent loops |
+| [`backtest-integrity-controls`](skills/backtest-integrity-controls/SKILL.md) | Locks the evaluator, enforces costs and runs lookahead and shuffle controls before any promotion | Reviewing backtests and time-series models |
+| [`desktop-app-update-proof`](skills/desktop-app-update-proof/SKILL.md) | Requires updater status, a version change, a valid signature and screenshots | Catching updates that falsely report success |
+| [`ci-runner-pack-bloat-reclaim`](skills/ci-runner-pack-bloat-reclaim/SKILL.md) | Compacts accumulated runner packfiles with Git itself, only while idle | Self-hosted runners losing disk |
+| [`truthful-product-video-gate`](skills/truthful-product-video-gate/SKILL.md) | Validates product facts before rendering and rejects placeholder or looping visuals | Automated pitch and launch videos |
+
 ## December 6, 2026: ratchet optimization and committed-tree push gating
 
 | Skill | What it does | Use it for |

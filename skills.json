@@ -1,6 +1,61 @@
 {
-  "updated": "2026-12-06",
+  "updated": "2026-12-07",
   "weeks": [
+    {
+      "week": "2026-W50",
+      "date": "2026-12-07",
+      "skills": [
+        {
+          "name": "agent-minting-gate",
+          "slug": "agent-minting-gate",
+          "description": "Decide whether a task needs a new agent at all, then write a bounded spec with exact write scope, an independent verifier, a negative control, a lifetime and an earned path to permanence.",
+          "useFor": "Creating subagents or specialists without roster sprawl, wide write access or self-grading.",
+          "path": "skills/agent-minting-gate"
+        },
+        {
+          "name": "browser-agent-action-guardrails",
+          "slug": "browser-agent-action-guardrails",
+          "description": "Put a deterministic policy layer between a model and a browser so it cannot invent form answers, submit by accident, click through overlays or act on instructions hidden in page text.",
+          "useFor": "Building or auditing agents that fill forms and click in a signed-in browser.",
+          "path": "skills/browser-agent-action-guardrails"
+        },
+        {
+          "name": "parallel-tool-call-safety",
+          "slug": "parallel-tool-call-safety",
+          "description": "Run an agent loop's read-only tool calls concurrently while keeping mutations sequential, results ordered and timeouts from cascading into weaker fallbacks.",
+          "useFor": "Adding concurrency to tool-using agent loops and debugging turns that die partway.",
+          "path": "skills/parallel-tool-call-safety"
+        },
+        {
+          "name": "backtest-integrity-controls",
+          "slug": "backtest-integrity-controls",
+          "description": "Test whether a backtest or time-series result is real with a locked evaluator, purged chronological splits, cost floors, lookahead and shuffle controls, and shadow-only promotion.",
+          "useFor": "Reviewing trading backtests, forecasts and agent-tuned time-series models.",
+          "path": "skills/backtest-integrity-controls"
+        },
+        {
+          "name": "desktop-app-update-proof",
+          "slug": "desktop-app-update-proof",
+          "description": "Prove a desktop app update really happened by checking updater status, version or commit change, signature and real screenshots instead of a new process ID.",
+          "useFor": "Verifying in-app updates and installer scripts that report false success.",
+          "path": "skills/desktop-app-update-proof"
+        },
+        {
+          "name": "ci-runner-pack-bloat-reclaim",
+          "slug": "ci-runner-pack-bloat-reclaim",
+          "description": "Recover disk lost to accumulated Git packfiles in self-hosted CI runner checkouts by running Git's own garbage collection only when the runner is provably idle.",
+          "useFor": "Self-hosted CI machines losing disk with no obvious large files.",
+          "path": "skills/ci-runner-pack-bloat-reclaim"
+        },
+        {
+          "name": "truthful-product-video-gate",
+          "slug": "truthful-product-video-gate",
+          "description": "Build product pitch videos from a validated facts pack with real screenshots, sourced claims and automatic rejection of placeholder or looping visuals.",
+          "useFor": "Producing or auditing automated pitch and launch videos.",
+          "path": "skills/truthful-product-video-gate"
+        }
+      ]
+    },
     {
       "week": "2026-W49",
       "date": "2026-12-06",
@@ -2171,6 +2226,11 @@
     {
       "date": "2026-12-06",
       "week": "2026-W49",
+      "outcome": "qualified-delta"
+    },
+    {
+      "date": "2026-12-07",
+      "week": "2026-W50",
       "outcome": "qualified-delta"
     }
   ]
