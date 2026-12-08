@@ -1,6 +1,40 @@
 {
-  "updated": "2026-12-07",
+  "updated": "2026-12-08",
   "weeks": [
+    {
+      "week": "2026-W50",
+      "date": "2026-12-08",
+      "skills": [
+        {
+          "name": "generative-sampling-variance",
+          "slug": "generative-sampling-variance",
+          "description": "Compare prompts or settings for a generative image, video, audio or text model with several draws per variant, so ordinary sampling spread is not mistaken for an improvement.",
+          "useFor": "Prompt iteration and paid model comparisons where output varies from run to run.",
+          "path": "skills/generative-sampling-variance"
+        },
+        {
+          "name": "generated-shot-claim-lint",
+          "slug": "generated-shot-claim-lint",
+          "description": "Lint a shot list before paying for generated images or video, refusing legible-text props and captions the picture will not show, then accept each render only after viewing it.",
+          "useFor": "Avoiding garbled signage, caption mismatches and rejected renders slipping into the final cut.",
+          "path": "skills/generated-shot-claim-lint"
+        },
+        {
+          "name": "adversarial-thesis-committee",
+          "slug": "adversarial-thesis-committee",
+          "description": "Stress-test a thesis or major bet with one shared evidence packet, an isolated counter-case, a pre-mortem, an objection-by-objection ledger and a risk veto before anyone acts.",
+          "useFor": "Investment, product and strategy decisions that have drawn too much agreement.",
+          "path": "skills/adversarial-thesis-committee"
+        },
+        {
+          "name": "agent-ui-payload-gate",
+          "slug": "agent-ui-payload-gate",
+          "description": "Let an agent answer with a form, comparison or approval screen as declarative data, validated against the host's component list before rendering and never treated as permission to act.",
+          "useFor": "Adding model-generated screens and tap-to-approve cards safely.",
+          "path": "skills/agent-ui-payload-gate"
+        }
+      ]
+    },
     {
       "week": "2026-W50",
       "date": "2026-12-07",
@@ -2230,6 +2264,11 @@
     },
     {
       "date": "2026-12-07",
+      "week": "2026-W50",
+      "outcome": "qualified-delta"
+    },
+    {
+      "date": "2026-12-08",
       "week": "2026-W50",
       "outcome": "qualified-delta"
     }

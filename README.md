@@ -38,6 +38,15 @@ tools: if your assistant doesn't have a native skills system, just paste
 the relevant `SKILL.md` into the conversation and say "follow this
 methodology."
 
+## December 8, 2026: generative media checks, decision stress tests and safe agent screens
+
+| Skill | What it does | Use it for |
+|---|---|---|
+| [`generative-sampling-variance`](skills/generative-sampling-variance/SKILL.md) | Measures the noise floor and compares several draws per variant before calling a change better | Prompt iteration on models whose output varies |
+| [`generated-shot-claim-lint`](skills/generated-shot-claim-lint/SKILL.md) | Refuses legible-text props and unshown caption claims before rendering, then requires visual acceptance | Generated video, storyboards and illustrations |
+| [`adversarial-thesis-committee`](skills/adversarial-thesis-committee/SKILL.md) | Runs an isolated counter-case, pre-mortem, objection ledger and risk veto from one evidence packet | Hard-to-reverse bets and strategy decisions |
+| [`agent-ui-payload-gate`](skills/agent-ui-payload-gate/SKILL.md) | Validates agent-sent screens against an agreed catalog and keeps permission checks outside the button | Forms and approval cards produced by agents |
+
 ## December 7, 2026: agent, browser and tool-loop guardrails, plus proof checks
 
 | Skill | What it does | Use it for |
