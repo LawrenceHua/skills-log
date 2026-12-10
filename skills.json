@@ -1,6 +1,26 @@
 {
-  "updated": "2026-12-09",
+  "updated": "2026-12-10",
   "weeks": [
+    {
+      "week": "2026-W50",
+      "date": "2026-12-10",
+      "skills": [
+        {
+          "name": "public-footprint-exposure-audit",
+          "slug": "public-footprint-exposure-audit",
+          "description": "Audit your own live sites, APIs and public code-host pages read-only for DNS, TLS and header gaps, leftover template text and leaked secrets, reporting every finding in masked form.",
+          "useFor": "Checking what strangers can see before a launch or job search, and on a schedule after that.",
+          "path": "skills/public-footprint-exposure-audit"
+        },
+        {
+          "name": "pairwise-grader-calibration",
+          "slug": "pairwise-grader-calibration",
+          "description": "Test an automated grader against pairs where you already know which output is better, report agreement with its uncertainty and every inversion, and refuse changes that loosen locked pass thresholds.",
+          "useFor": "Deciding whether an LLM judge or rubric is trustworthy enough to gate work.",
+          "path": "skills/pairwise-grader-calibration"
+        }
+      ]
+    },
     {
       "week": "2026-W50",
       "date": "2026-12-08",
@@ -2276,6 +2296,11 @@
       "date": "2026-12-09",
       "week": "2026-W50",
       "outcome": "no-qualified-delta"
+    },
+    {
+      "date": "2026-12-10",
+      "week": "2026-W50",
+      "outcome": "qualified-delta"
     }
   ]
 }

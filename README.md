@@ -38,6 +38,13 @@ tools: if your assistant doesn't have a native skills system, just paste
 the relevant `SKILL.md` into the conversation and say "follow this
 methodology."
 
+## December 10, 2026: public footprint audits and grader calibration
+
+| Skill | What it does | Use it for |
+|---|---|---|
+| [`public-footprint-exposure-audit`](skills/public-footprint-exposure-audit/SKILL.md) | Checks your own sites and public repositories read-only for DNS, TLS, header, placeholder and secret exposure, with findings masked | Seeing what strangers see before a launch |
+| [`pairwise-grader-calibration`](skills/pairwise-grader-calibration/SKILL.md) | Measures whether a grader ranks known better outputs higher, lists inversions and refuses loosened thresholds | Trusting an LLM judge before it gates work |
+
 ## December 8, 2026: generative media checks, decision stress tests and safe agent screens
 
 | Skill | What it does | Use it for |
