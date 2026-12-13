@@ -1,6 +1,19 @@
 {
-  "updated": "2026-12-11",
+  "updated": "2026-12-13",
   "weeks": [
+    {
+      "week": "2026-W50",
+      "date": "2026-12-13",
+      "skills": [
+        {
+          "name": "catalogue-count-parity-probe",
+          "slug": "catalogue-count-parity-probe",
+          "description": "Check that a live listing page, a headline count or ratio elsewhere on the site, and the unique products behind the listed links all agree, at desktop and mobile widths, read-only.",
+          "useFor": "Dogfooding a public site before launch with a falsifiable count check.",
+          "path": "skills/catalogue-count-parity-probe"
+        }
+      ]
+    },
     {
       "week": "2026-W50",
       "date": "2026-12-10",
@@ -2306,6 +2319,11 @@
       "date": "2026-12-11",
       "week": "2026-W50",
       "outcome": "no-qualified-delta"
+    },
+    {
+      "date": "2026-12-13",
+      "week": "2026-W50",
+      "outcome": "qualified-delta"
     }
   ]
 }

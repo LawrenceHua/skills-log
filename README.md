@@ -38,6 +38,12 @@ tools: if your assistant doesn't have a native skills system, just paste
 the relevant `SKILL.md` into the conversation and say "follow this
 methodology."
 
+## December 13, 2026: listing and metric parity checks
+
+| Skill | What it does | Use it for |
+| --- | --- | --- |
+| [`catalogue-count-parity-probe`](skills/catalogue-count-parity-probe/SKILL.md) | Joins a listing's card count, a labelled headline metric and the unique linked products at desktop and mobile widths, and fails on duplicates, unresolved links or differing sets | Dogfooding a public site before launch with a falsifiable count check |
+
 ## December 10, 2026: public footprint audits and grader calibration
 
 | Skill | What it does | Use it for |
