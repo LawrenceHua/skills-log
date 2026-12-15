@@ -38,6 +38,12 @@ tools: if your assistant doesn't have a native skills system, just paste
 the relevant `SKILL.md` into the conversation and say "follow this
 methodology."
 
+## December 15, 2026: work-tree census before archiving
+
+| Skill | What it does | Use it for |
+| --- | --- | --- |
+| [`work-tree-census-before-archive`](skills/work-tree-census-before-archive/SKILL.md) | Counts real folders, links and moved markers separately, attributes each folder to its builder, runs five liveness tests and ranks space by size | Deciding what in a pile of task or agent-run folders is safe to archive |
+
 ## December 13, 2026: listing and metric parity checks
 
 | Skill | What it does | Use it for |

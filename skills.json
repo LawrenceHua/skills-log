@@ -1,6 +1,19 @@
 {
-  "updated": "2026-12-14",
+  "updated": "2026-12-15",
   "weeks": [
+    {
+      "week": "2026-W51",
+      "date": "2026-12-15",
+      "skills": [
+        {
+          "name": "work-tree-census-before-archive",
+          "slug": "work-tree-census-before-archive",
+          "description": "Census a large tree of work folders before anything is archived or deleted: separate real folders from links and moved markers, attribute each to the tool that built it, prove live versus dormant with five tests and find where the space really is.",
+          "useFor": "Deciding what in a pile of task, branch or agent-run folders is safe to archive, and seeing that the space is usually in a few giants.",
+          "path": "skills/work-tree-census-before-archive"
+        }
+      ]
+    },
     {
       "week": "2026-W50",
       "date": "2026-12-13",
@@ -2329,6 +2342,11 @@
       "date": "2026-12-14",
       "week": "2026-W51",
       "outcome": "no-qualified-delta"
+    },
+    {
+      "date": "2026-12-15",
+      "week": "2026-W51",
+      "outcome": "qualified-delta"
     }
   ]
 }
