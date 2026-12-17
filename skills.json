@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-16",
+  "updated": "2026-12-17",
   "weeks": [
     {
       "week": "2026-W51",
@@ -2350,6 +2350,11 @@
     },
     {
       "date": "2026-12-16",
+      "week": "2026-W51",
+      "outcome": "no-qualified-delta"
+    },
+    {
+      "date": "2026-12-17",
       "week": "2026-W51",
       "outcome": "no-qualified-delta"
     }
