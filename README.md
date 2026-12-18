@@ -38,6 +38,12 @@ tools: if your assistant doesn't have a native skills system, just paste
 the relevant `SKILL.md` into the conversation and say "follow this
 methodology."
 
+## December 18, 2026: named-term design review
+
+| Skill | What it does | Use it for |
+| --- | --- | --- |
+| [`design-vocabulary-review-loop`](skills/design-vocabulary-review-loop/SKILL.md) | Scores a captured design against eight categories of named design terms, fixes the top gaps one term at a time and re-captures after each change | Replacing "make it look better" with specific, verifiable design feedback |
+
 ## December 15, 2026: work-tree census before archiving
 
 | Skill | What it does | Use it for |

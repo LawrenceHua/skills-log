@@ -1,6 +1,19 @@
 {
-  "updated": "2026-12-17",
+  "updated": "2026-12-18",
   "weeks": [
+    {
+      "week": "2026-W51",
+      "date": "2026-12-18",
+      "skills": [
+        {
+          "name": "design-vocabulary-review-loop",
+          "slug": "design-vocabulary-review-loop",
+          "description": "Turn \"make it look better\" into a repeatable loop that scores a screen, frame or slide against a shared list of named design terms, fixes the highest-impact gaps one term at a time, and re-captures after every change.",
+          "useFor": "Giving specific, verifiable design feedback to an agent or teammate and recording exactly what changed each round.",
+          "path": "skills/design-vocabulary-review-loop"
+        }
+      ]
+    },
     {
       "week": "2026-W51",
       "date": "2026-12-15",
@@ -2357,6 +2370,11 @@
       "date": "2026-12-17",
       "week": "2026-W51",
       "outcome": "no-qualified-delta"
+    },
+    {
+      "date": "2026-12-18",
+      "week": "2026-W51",
+      "outcome": "qualified-delta"
     }
   ]
 }
