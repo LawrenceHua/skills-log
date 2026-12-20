@@ -1,6 +1,19 @@
 {
-  "updated": "2026-12-19",
+  "updated": "2026-12-20",
   "weeks": [
+    {
+      "week": "2026-W51",
+      "date": "2026-12-20",
+      "skills": [
+        {
+          "name": "gui-automation-preflight-gate",
+          "slug": "gui-automation-preflight-gate",
+          "description": "Before an agent drives a Mac's screen, keyboard or a headless browser, run a read-only preflight that never raises a permission dialog and refuses to start when permissions, the login session or the browser state are wrong.",
+          "useFor": "Stopping unattended GUI and browser automation from hanging on dialogs, lock screens, missing grants or leftover headless browsers.",
+          "path": "skills/gui-automation-preflight-gate"
+        }
+      ]
+    },
     {
       "week": "2026-W51",
       "date": "2026-12-18",
@@ -2380,6 +2393,11 @@
       "date": "2026-12-19",
       "week": "2026-W51",
       "outcome": "no-qualified-delta"
+    },
+    {
+      "date": "2026-12-20",
+      "week": "2026-W51",
+      "outcome": "qualified-delta"
     }
   ]
 }

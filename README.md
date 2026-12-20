@@ -38,6 +38,12 @@ tools: if your assistant doesn't have a native skills system, just paste
 the relevant `SKILL.md` into the conversation and say "follow this
 methodology."
 
+## December 20, 2026: GUI automation preflight
+
+| Skill | What it does | Use it for |
+| --- | --- | --- |
+| [`gui-automation-preflight-gate`](skills/gui-automation-preflight-gate/SKILL.md) | Runs a read-only, non-prompting check of accessibility and screen-recording grants, login-session state, remote-shell limits and stale headless browsers, and refuses to start unless every check passes | Stopping unattended screen, keyboard and browser automation from hanging on dialogs, lock screens or missing grants |
+
 ## December 18, 2026: named-term design review
 
 | Skill | What it does | Use it for |
