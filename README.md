@@ -38,6 +38,15 @@ tools: if your assistant doesn't have a native skills system, just paste
 the relevant `SKILL.md` into the conversation and say "follow this
 methodology."
 
+## December 21, 2026: distillation, subtractive upgrades, video scoring, SSRF-safe capture
+
+| Skill | What it does | Use it for |
+| --- | --- | --- |
+| [`session-to-student-skill-distillation`](skills/session-to-student-skill-distillation/SKILL.md) | Turns one good agent session into a skill a cheaper model can follow, looping write, run three trials, compare to the reference and fix until the user accepts | Getting a smaller or local model to reproduce a task a stronger model just did well |
+| [`subtractive-product-upgrade-audit`](skills/subtractive-product-upgrade-audit/SKILL.md) | Deletes friction and filler first, then proves every control works, migrations roll back safely and dependency licenses are usable | Redesigning a page, dashboard or flow and gating a refactor before merge |
+| [`short-form-video-kpi-scorecard`](skills/short-form-video-kpi-scorecard/SKILL.md) | Pairs every video-brief keyword with a render-checkable KPI and scores ten categories out of 100 with timestamps | Writing prompts for AI-generated short videos and scoring the finished render |
+| [`ssrf-safe-web-capture`](skills/ssrf-safe-web-capture/SKILL.md) | Fetches or screenshots user-supplied URLs through single-resolution IP checks, a pinned-IP proxy, a route guard and re-validated redirects | Hardening link previews, screenshot tools and scrapers against internal-network access |
+
 ## December 20, 2026: GUI automation preflight
 
 | Skill | What it does | Use it for |

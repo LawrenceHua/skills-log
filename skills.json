@@ -1,6 +1,40 @@
 {
-  "updated": "2026-12-20",
+  "updated": "2026-12-21",
   "weeks": [
+    {
+      "week": "2026-W52",
+      "date": "2026-12-21",
+      "skills": [
+        {
+          "name": "session-to-student-skill-distillation",
+          "slug": "session-to-student-skill-distillation",
+          "description": "Turn one good agent session into a skill a weaker or cheaper model can follow, by looping write-skill, run three student trials, compare to the reference and fix the skill until the user accepts.",
+          "useFor": "Getting a smaller or local model to reproduce a task a stronger model just did well, with evidence rather than hope.",
+          "path": "skills/session-to-student-skill-distillation"
+        },
+        {
+          "name": "subtractive-product-upgrade-audit",
+          "slug": "subtractive-product-upgrade-audit",
+          "description": "Upgrade a feature, page or dashboard by deleting friction and filler first, then proving every control works, migrations roll back safely and dependency licenses are commercially usable.",
+          "useFor": "Redesigning a clunky page or flow and gating a refactor before merge.",
+          "path": "skills/subtractive-product-upgrade-audit"
+        },
+        {
+          "name": "short-form-video-kpi-scorecard",
+          "slug": "short-form-video-kpi-scorecard",
+          "description": "Turn \"make it more viral\" into a checkable spec and a 100-point scorecard across ten categories, where every brief keyword must be verifiable on the finished render with a timestamp.",
+          "useFor": "Writing prompts for AI-generated short videos and scoring the finished render.",
+          "path": "skills/short-form-video-kpi-scorecard"
+        },
+        {
+          "name": "ssrf-safe-web-capture",
+          "slug": "ssrf-safe-web-capture",
+          "description": "Let an agent fetch or screenshot a user-supplied URL without reaching internal networks, using single-resolution IP validation, a pinned-IP proxy, a browser route guard and re-validated redirects.",
+          "useFor": "Hardening link previews, screenshot tools and scrapers against internal-network access.",
+          "path": "skills/ssrf-safe-web-capture"
+        }
+      ]
+    },
     {
       "week": "2026-W51",
       "date": "2026-12-20",
@@ -2397,6 +2431,11 @@
     {
       "date": "2026-12-20",
       "week": "2026-W51",
+      "outcome": "qualified-delta"
+    },
+    {
+      "date": "2026-12-21",
+      "week": "2026-W52",
       "outcome": "qualified-delta"
     }
   ]
