@@ -38,6 +38,14 @@ tools: if your assistant doesn't have a native skills system, just paste
 the relevant `SKILL.md` into the conversation and say "follow this
 methodology."
 
+## December 22, 2026: partial reruns, release scouting, narration asset maps
+
+| Skill | What it does | Use it for |
+| --- | --- | --- |
+| [`partial-rerun-status-merge`](skills/partial-rerun-status-merge/SKILL.md) | Merges a targeted re-check into a status report without hiding untouched failures or stale results | Dashboards where one target can be re-run on its own |
+| [`fail-closed-release-scout`](skills/fail-closed-release-scout/SKILL.md) | Scans papers and releases, fails loudly on thin data, screens licenses and only stages proposals | Keeping up with tools and research that affect your projects |
+| [`narration-visual-asset-map`](skills/narration-visual-asset-map/SKILL.md) | Gives every narration line a visual that shows its claim, then checks the video muted and audio-only | Planning and reviewing explainer videos |
+
 ## December 21, 2026: distillation, subtractive upgrades, video scoring, SSRF-safe capture
 
 | Skill | What it does | Use it for |
