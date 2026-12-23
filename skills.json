@@ -1,6 +1,26 @@
 {
-  "updated": "2026-12-22",
+  "updated": "2026-12-23",
   "weeks": [
+    {
+      "week": "2026-W52",
+      "date": "2026-12-23",
+      "skills": [
+        {
+          "name": "readonly-production-smoke-sweep",
+          "slug": "readonly-production-smoke-sweep",
+          "description": "Probe your live sites and APIs with read-only requests, compare each with its last passing baseline, rule out blips and local network faults, and send every failure to a named owner.",
+          "useFor": "Post-deploy and scheduled end-to-end checks across several products without changing anything.",
+          "path": "skills/readonly-production-smoke-sweep"
+        },
+        {
+          "name": "session-corpus-census",
+          "slug": "session-corpus-census",
+          "description": "Count prompts, commands and failures across all your stored agent sessions by streaming the logs into small tables, and test the filters before trusting any number.",
+          "useFor": "Finding recurring failures across months of agent logs without reading them into context.",
+          "path": "skills/session-corpus-census"
+        }
+      ]
+    },
     {
       "week": "2026-W52",
       "date": "2026-12-22",
@@ -2467,6 +2487,11 @@
     },
     {
       "date": "2026-12-22",
+      "week": "2026-W52",
+      "outcome": "qualified-delta"
+    },
+    {
+      "date": "2026-12-23",
       "week": "2026-W52",
       "outcome": "qualified-delta"
     }

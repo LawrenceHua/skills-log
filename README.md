@@ -38,6 +38,13 @@ tools: if your assistant doesn't have a native skills system, just paste
 the relevant `SKILL.md` into the conversation and say "follow this
 methodology."
 
+## December 23, 2026: production smoke sweeps, session log census
+
+| Skill | What it does | Use it for |
+| --- | --- | --- |
+| [`readonly-production-smoke-sweep`](skills/readonly-production-smoke-sweep/SKILL.md) | Probes live sites and APIs read-only, compares with the last passing baseline, rules out blips and routes each failure to an owner | Post-deploy and scheduled checks across several products |
+| [`session-corpus-census`](skills/session-corpus-census/SKILL.md) | Streams stored agent sessions into small tables and tests the filters before trusting any count | Finding recurring failures across months of agent logs |
+
 ## December 22, 2026: partial reruns, release scouting, narration asset maps
 
 | Skill | What it does | Use it for |
