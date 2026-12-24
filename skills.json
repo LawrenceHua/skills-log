@@ -1,6 +1,54 @@
 {
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "weeks": [
+    {
+      "week": "2026-W52",
+      "date": "2026-12-24",
+      "skills": [
+        {
+          "name": "model-written-command-gate",
+          "slug": "model-written-command-gate",
+          "description": "Run one verification command that a model wrote, without a shell, behind an allowlist, with least credential and output screening, and never count a refusal as a pass.",
+          "useFor": "Checking an agent's done claim with its own proof command without handing that command your shell or credentials.",
+          "path": "skills/model-written-command-gate"
+        },
+        {
+          "name": "signed-tool-pin-rotation",
+          "slug": "signed-tool-pin-rotation",
+          "description": "Decide when a hash pin on a self-updating signed tool may move forward without a human, and when it must stay blocked.",
+          "useFor": "Signed macOS tools that update themselves and keep breaking a hash check.",
+          "path": "skills/signed-tool-pin-rotation"
+        },
+        {
+          "name": "agent-concurrency-ramp",
+          "slug": "agent-concurrency-ramp",
+          "description": "Measure how many agent CLI processes a machine can really run at once, using a guarded ramp that reports unmeasured when the evidence is not there.",
+          "useFor": "Replacing a guessed cap on parallel agents with a measured one.",
+          "path": "skills/agent-concurrency-ramp"
+        },
+        {
+          "name": "evidence-backed-agent-status",
+          "slug": "evidence-backed-agent-status",
+          "description": "Build an agent status board or roster that shows \"working\" only when a named executor and a live or fresh piece of evidence back it, with one row per real agent and no duplicate messages.",
+          "useFor": "Building or reviewing agent dashboards, rosters and active-now lists.",
+          "path": "skills/evidence-backed-agent-status"
+        },
+        {
+          "name": "cold-start-first-paint-proof",
+          "slug": "cold-start-first-paint-proof",
+          "description": "Prove the first screen loads from a fresh install or cleared storage on the real data path, within a stated time, before calling an app or page working.",
+          "useFor": "Catching first screens that pass fixture tests but stay blank or spin forever for a new user.",
+          "path": "skills/cold-start-first-paint-proof"
+        },
+        {
+          "name": "screenshot-layout-defect-gate",
+          "slug": "screenshot-layout-defect-gate",
+          "description": "Run six numeric layout checks on a rendered page's DOM geometry, confirm them against screenshots, and report each as PASS, FAIL or NOT RUN.",
+          "useFor": "Finding voids, lopsided columns, fold cuts, clipped labels and preselected choices before shipping a web view.",
+          "path": "skills/screenshot-layout-defect-gate"
+        }
+      ]
+    },
     {
       "week": "2026-W52",
       "date": "2026-12-23",
@@ -2492,6 +2540,11 @@
     },
     {
       "date": "2026-12-23",
+      "week": "2026-W52",
+      "outcome": "qualified-delta"
+    },
+    {
+      "date": "2026-12-24",
       "week": "2026-W52",
       "outcome": "qualified-delta"
     }

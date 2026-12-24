@@ -38,6 +38,17 @@ tools: if your assistant doesn't have a native skills system, just paste
 the relevant `SKILL.md` into the conversation and say "follow this
 methodology."
 
+## December 24, 2026: command gating, pin rotation, concurrency, status, first-load and layout checks
+
+| Skill | What it does | Use it for |
+| --- | --- | --- |
+| [`model-written-command-gate`](skills/model-written-command-gate/SKILL.md) | Runs one model-written check with no shell, strict allowlists, an empty home and output screening | Verifying an agent's done claim without giving its command your shell or credentials |
+| [`signed-tool-pin-rotation`](skills/signed-tool-pin-rotation/SKILL.md) | Sets the signature conditions, audit trail and negative controls for moving a hash pin automatically | Signed macOS tools that update themselves and keep breaking a hash check |
+| [`agent-concurrency-ramp`](skills/agent-concurrency-ramp/SKILL.md) | Ramps trivial agent workers under load, memory and disk limits with strict completion checks | Deciding whether a machine can take a higher fan-out cap |
+| [`evidence-backed-agent-status`](skills/evidence-backed-agent-status/SKILL.md) | Derives agent status from evidence that resolves, merges aliases and shows the rest as unknown | Agent status boards, rosters and active-now lists |
+| [`cold-start-first-paint-proof`](skills/cold-start-first-paint-proof/SKILL.md) | Times one cold launch with no fixtures, keeps a screenshot and log, and proves the check can fail | Signing off first screens after startup, sign-in, caching or loading changes |
+| [`screenshot-layout-defect-gate`](skills/screenshot-layout-defect-gate/SKILL.md) | Measures six layout defects with adjustable thresholds and a known-bad page for each | Checking web pages at desktop and phone sizes before calling them done |
+
 ## December 23, 2026: production smoke sweeps, session log census
 
 | Skill | What it does | Use it for |
