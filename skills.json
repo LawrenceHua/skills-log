@@ -1,6 +1,40 @@
 {
-  "updated": "2026-12-24",
+  "updated": "2026-12-26",
   "weeks": [
+    {
+      "week": "2026-W52",
+      "date": "2026-12-26",
+      "skills": [
+        {
+          "name": "live-product-functional-check",
+          "slug": "live-product-functional-check",
+          "description": "Prove from the outside that a live product actually does its job, not only that its front page or health endpoint returns 200, using code-backed functional checks, safe empty-form probes, mobile page walks, link and source checks, and runtime error logs.",
+          "useFor": "Verifying live products after deploys or when every uptime check is green while core forms, databases, or links are quietly broken.",
+          "path": "skills/live-product-functional-check"
+        },
+        {
+          "name": "model-sunset-check",
+          "slug": "model-sunset-check",
+          "description": "Audit the live deployed commit of a codebase against official AI provider model-retirement tables, classify every reference, check live logs for secret-configured models, handle breaking request-shape changes, and prove each migrated caller at the HTTP transport layer.",
+          "useFor": "Finding and safely migrating deprecated or retiring AI models before silent 404s or broken request shapes hit production.",
+          "path": "skills/model-sunset-check"
+        },
+        {
+          "name": "public-endpoint-abuse-audit",
+          "slug": "public-endpoint-abuse-audit",
+          "description": "Audit the live deployed commit of a web product for public API routes a stranger can abuse to run up AI, media, or messaging bills, send mail or texts in your name, or trigger server-side requests, then confirm safely without spending money and lock in global caps and inventory tests.",
+          "useFor": "Checking public APIs before launch or after an unexpected bill for missing global caps, open mail/SMS routes, and SSRF risks.",
+          "path": "skills/public-endpoint-abuse-audit"
+        },
+        {
+          "name": "declarative-motion-library-gate",
+          "slug": "declarative-motion-library-gate",
+          "description": "Propose, vet, accept, and regression-test reusable declarative motion-graphics primitives with multi-phase raster checks, safe-box clearance across aspect ratios, hash-bound acceptance, and deterministic font/layout regression tests.",
+          "useFor": "Maintaining programmatic explainer animations without frozen frames, caption collisions, or silent font and layout regressions.",
+          "path": "skills/declarative-motion-library-gate"
+        }
+      ]
+    },
     {
       "week": "2026-W52",
       "date": "2026-12-24",
@@ -2545,6 +2579,11 @@
     },
     {
       "date": "2026-12-24",
+      "week": "2026-W52",
+      "outcome": "qualified-delta"
+    },
+    {
+      "date": "2026-12-26",
       "week": "2026-W52",
       "outcome": "qualified-delta"
     }

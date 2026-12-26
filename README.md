@@ -38,6 +38,15 @@ tools: if your assistant doesn't have a native skills system, just paste
 the relevant `SKILL.md` into the conversation and say "follow this
 methodology."
 
+## December 26, 2026: live functional checks, model sunsets, endpoint abuse and motion libraries
+
+| Skill | What it does | Use it for |
+| --- | --- | --- |
+| [`live-product-functional-check`](skills/live-product-functional-check/SKILL.md) | Asks each live product a code-backed functional question, runs safe empty-form probes, walks pages at phone width, checks hidden outbound links and source leaks, and reads runtime error logs | Catching broken databases, dead forms, closed betas and silent delivery failures when every uptime monitor is green |
+| [`model-sunset-check`](skills/model-sunset-check/SKILL.md) | Scans the live deployed commit against provider retirement tables, classifies callers, checks live logs for secret-configured models, handles breaking request-shape changes and proves migrations at the HTTP transport layer | Finding and migrating deprecated or retiring AI models without breaking requests or letting fallbacks swallow 404s |
+| [`public-endpoint-abuse-audit`](skills/public-endpoint-abuse-audit/SKILL.md) | Audits the live commit for routes strangers can use to run up bills, send mail or texts, or trigger server-side fetches, confirms safely with empty probes and locks in global caps and route-inventory tests | Securing public AI, media, messaging and URL-fetching endpoints before launch or after an unexpected bill |
+| [`declarative-motion-library-gate`](skills/declarative-motion-library-gate/SKILL.md) | Manages reusable motion-graphics primitives through propose, multi-phase vet, hash-bound accept and deterministic raster regression tests across aspect ratios | Keeping programmatic explainer animations free of frozen frames, caption overlaps and font/layout drift |
+
 ## December 24, 2026: command gating, pin rotation, concurrency, status, first-load and layout checks
 
 | Skill | What it does | Use it for |
