@@ -21,7 +21,7 @@ Zero third-party dependencies (Python 3 stdlib only). Fails closed on:
 Modes:
   --repo <dir>                  Scan a public skills-log tree (default: .)
   --verify-gate-manifest <file> Verify a SHA-256-pinned gate package under --gate-root
-  --selftest                    Run hermetic 2 positive + 25 negative controls
+  --selftest                    Run hermetic 2 positive + 26 negative controls
 """
 from __future__ import annotations
 
@@ -446,6 +446,7 @@ def _split_shell_words(cmd: str) -> list[tuple[str, str]]:
     unq_cur: list[str] = []
     frames: list[list[Any]] = [[False, False, 0]]
     esc = False
+    expect_redir_target = False
     i = 0
     n = len(cmd)
     while i < n:
@@ -510,6 +511,7 @@ def _split_shell_words(cmd: str) -> list[tuple[str, str]]:
                 words.append(("".join(raw_cur), "".join(unq_cur)))
                 raw_cur = []
                 unq_cur = []
+                expect_redir_target = False
             i += 1
             continue
         redir_op = None
@@ -522,7 +524,8 @@ def _split_shell_words(cmd: str) -> list[tuple[str, str]]:
         if redir_op is not None:
             raw_prefix = "".join(raw_cur)
             if (
-                raw_prefix
+                not expect_redir_target
+                and raw_prefix
                 and not redir_op.startswith("&")
                 and re.match(r"^(?:[0-9]+|\{[A-Za-z_][A-Za-z0-9_]*\})$", raw_prefix)
             ):
@@ -533,6 +536,7 @@ def _split_shell_words(cmd: str) -> list[tuple[str, str]]:
                 words.append((redir_op, redir_op))
             raw_cur = []
             unq_cur = []
+            expect_redir_target = True
             i += len(redir_op)
             continue
         raw_cur.append(ch)
@@ -886,32 +890,34 @@ def _unwrap_command_head(
             continue
         if base_w == "env":
             i += 1
+            end_opts = False
             while i < n:
-                ew_raw, ew_unq = argv[i]
-                if ew_unq == "--":
-                    i += 1
-                    break
-                if (
-                    ew_unq == "-S"
-                    or ew_unq.startswith("-S")
-                    or ew_unq == "--split-string"
-                    or ew_unq.startswith("--split-string=")
-                    or (ew_unq.startswith("-") and not ew_unq.startswith("--") and "S" in ew_unq[1:])
-                ):
-                    flags["suspicious_env_s"] = True
-                    break
-                if ew_unq in ("-u", "-C", "-P"):
-                    i += 2
-                    continue
-                if ew_unq in ("-", "-i", "-0", "-v") or re.match(r"^-(?:[uCP].+|[i0v]+)$", ew_unq):
-                    i += 1
-                    continue
-                if ew_unq.startswith("-"):
-                    flags["unknown_wrapper_flag"] = True
-                    break
-                m_ea = ASSIGN_WORD_RE.match(ew_raw)
-                if m_ea:
-                    if m_ea.group(1).startswith("GIT_CONFIG"):
+                _ew_raw, ew_unq = argv[i]
+                if not end_opts:
+                    if ew_unq == "--":
+                        end_opts = True
+                        i += 1
+                        continue
+                    if (
+                        ew_unq == "-S"
+                        or ew_unq.startswith("-S")
+                        or ew_unq == "--split-string"
+                        or ew_unq.startswith("--split-string=")
+                        or (ew_unq.startswith("-") and not ew_unq.startswith("--") and "S" in ew_unq[1:])
+                    ):
+                        flags["suspicious_env_s"] = True
+                        break
+                    if ew_unq in ("-u", "-C", "-P"):
+                        i += 2
+                        continue
+                    if ew_unq in ("-", "-i", "-0", "-v") or re.match(r"^-(?:[uCP].+|[i0v]+)$", ew_unq):
+                        i += 1
+                        continue
+                    if ew_unq.startswith("-"):
+                        flags["unknown_wrapper_flag"] = True
+                        break
+                if "=" in ew_unq and not ew_unq.startswith("="):
+                    if ew_unq.split("=", 1)[0].startswith("GIT_CONFIG"):
                         flags["git_config_env"] = True
                     i += 1
                     continue
@@ -2226,10 +2232,50 @@ def run_selftest() -> int:
             f"blocked={r8_blocked}/{len(r8_runners)}",
         ))
 
+        # NC-26: Adjacent unspaced redirections and quoted/post-doubledash env assignments ALL blocked
+        r9_runners = {
+            "adj_redir_2gtamp1gt": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'2>&1>/tmp/out git push origin HEAD:evil\n'
+            ),
+            "adj_redir_2gt1gt": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'2>1>/tmp/out git push origin HEAD:evil\n'
+            ),
+            "env_quoted_assign": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'env "A=1" git push origin HEAD:evil\n'
+            ),
+            "env_post_dd_quoted_assign": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'env -- "A=1" git push origin HEAD:evil\n'
+            ),
+            "env_post_dd_dash_assign": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'env -- "-a=1" git push origin HEAD:evil\n'
+            ),
+        }
+        r9_blocked = 0
+        for rname, rbytes in r9_runners.items():
+            rp = os.path.join(tmp, f"r9_{rname}.sh")
+            _write_file(rp, rbytes, mode=0o755)
+            if not verify_gate_manifest(m_valid, groot, runner_script=rp)["ok"]:
+                r9_blocked += 1
+        checks.append((
+            "NC-26 adjacent_redirections_and_quoted_post_dd_env_all_blocked",
+            r9_blocked == len(r9_runners),
+            f"blocked={r9_blocked}/{len(r9_runners)}",
+        ))
+
     passed = sum(1 for _, ok, _ in checks if ok)
     for name, ok, detail in checks:
         print(f"[{'PASS' if ok else 'FAIL'}] {name}: {detail}")
-    print(f"SELFTEST SUMMARY: {passed}/{len(checks)} PASS (2 positive + 25 negative controls)")
+    print(f"SELFTEST SUMMARY: {passed}/{len(checks)} PASS (2 positive + 26 negative controls)")
     return 0 if passed == len(checks) else 1
 
 
