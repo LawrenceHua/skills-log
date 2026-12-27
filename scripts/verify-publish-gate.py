@@ -67,7 +67,7 @@ GIT_OPTS_WITH_ARG = frozenset({
 })
 WRAPPER_CMDS = frozenset({"builtin", "command", "exec", "nohup", "time", "nice"})
 DYNAMIC_DISPATCH_CMDS = frozenset({"eval", "trap", "alias", "source", "."})
-SHELL_EXEC_CMDS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "eval"})
+SHELL_EXEC_CMDS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "ash", "eval"})
 ALLOWED_VAR_CMD_HEADS = frozenset({
     "$GIT_BIN", "${GIT_BIN}",
     "$SANITIZE_BIN", "${SANITIZE_BIN}",
@@ -337,6 +337,8 @@ def _join_backslash_continuations(
                 frames[-1][2] = True
                 i += 1
                 continue
+            if kind != "brace" and ch == "#" and (i == 0 or ln[i - 1].isspace() or ln[i - 1] in ";|&()"):
+                break
             if len(frames) > 1:
                 if kind == "brace":
                     if ch == "{":
@@ -354,8 +356,6 @@ def _join_backslash_continuations(
                             frames.pop()
                 i += 1
                 continue
-            if ch == "#" and (i == 0 or ln[i - 1].isspace() or ln[i - 1] in ";|&()"):
-                break
             i += 1
 
         _, in_sq, in_dq, _, _ = frames[-1]
@@ -431,6 +431,10 @@ def _split_shell_segments(logical_lines: list[tuple[int, str]]) -> list[dict[str
                 cur.append(ch)
                 i += 1
                 continue
+            if kind != "brace" and ch == "#" and (i == 0 or line[i - 1].isspace() or line[i - 1] in ";|&()"):
+                while i < n and line[i] != "\n":
+                    i += 1
+                continue
             if len(frames) > 1:
                 if kind == "brace":
                     if ch == "{":
@@ -449,8 +453,19 @@ def _split_shell_segments(logical_lines: list[tuple[int, str]]) -> list[dict[str
                 cur.append(ch)
                 i += 1
                 continue
-            if ch == "#" and (i == 0 or line[i - 1].isspace() or line[i - 1] in ";|&()"):
-                break
+            if ch == "\n":
+                text = "".join(cur).strip()
+                if text:
+                    segments.append({
+                        "lineno": lineno,
+                        "text": text,
+                        "op_before": op_before,
+                        "op_after": "NL",
+                    })
+                cur = []
+                op_before = "NL"
+                i += 1
+                continue
             op = None
             step = 1
             if line[i : i + 3] == ";;&":
@@ -722,6 +737,10 @@ def _extract_cmdsubst_bodies(cmd: str) -> list[str]:
                     frames[-1][1] = True
                 elif c == '"':
                     frames[-1][2] = True
+                elif fkind != "brace" and c == "#" and (j == i + 2 or cmd[j - 1].isspace() or cmd[j - 1] in ";|&()"):
+                    while j < n and cmd[j] != "\n":
+                        j += 1
+                    continue
                 elif fkind == "brace":
                     if c == "{":
                         frames[-1][3] += 1
@@ -890,6 +909,10 @@ def _strip_case_pattern(cmd: str) -> tuple[bool, str, str]:
         if ch == '"':
             frames[-1][2] = True
             i += 1
+            continue
+        if kind != "brace" and ch == "#" and (i == 0 or cmd[i - 1].isspace() or cmd[i - 1] in ";|&()"):
+            while i < n and cmd[i] != "\n":
+                i += 1
             continue
         if len(frames) > 1:
             if kind == "brace":
@@ -1177,6 +1200,14 @@ def _segment_has_dynamic_dispatch(cmd: str, _depth: int = 0) -> bool:
             if "$" in head and head not in ALLOWED_VAR_CMD_HEADS:
                 return True
             base_head = os.path.basename(head)
+            if base_head in SHELL_EXEC_CMDS:
+                return True
+            if base_head in ("declare", "typeset", "local"):
+                for _aw_raw, aw_unq in argv[i + 1 :]:
+                    if aw_unq == "--":
+                        break
+                    if aw_unq.startswith("-") and aw_unq != "-" and "n" in aw_unq[1:]:
+                        return True
             protected_vars = ALLOWED_BIN_VAR_TARGETS.keys() | ALLOWED_BIN_OVERRIDE_VARS
             if base_head in BIN_MUTATOR_CMDS:
                 for _aw_raw, aw_unq in argv[i + 1 :]:
@@ -1197,7 +1228,7 @@ def _segment_has_dynamic_dispatch(cmd: str, _depth: int = 0) -> bool:
         if _depth >= 2:
             return True
         for body in bodies:
-            if re.search(r"(?:^|[\s;|&({])case\b", body):
+            if re.search(r"(?:^|[\s;|&({])case\b", body) or re.search(r"(?<!<)<<(?!<)", body):
                 return True
             for sub_seg in _split_shell_segments([(0, body)]):
                 if _segment_has_dynamic_dispatch(sub_seg["text"], _depth + 1):
@@ -2756,10 +2787,60 @@ def run_selftest() -> int:
             f"blocked={r12_brace_blocked}/{len(r12_brace_runners)}",
         ))
 
+        # NC-32: Nested shell exec (sh -c obfuscation/herestring), namerefs (-n), and # / << inside $(...) fail closed
+        r13_runners = {
+            "sh_dash_c_quote_obfuscated_push": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'sh -c \'git p""ush origin HEAD:evil\'\n'
+            ),
+            "bash_dash_c_quote_obfuscated_push": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'bash -c \'git p"us"h origin HEAD:evil\'\n'
+            ),
+            "sh_herestring_push": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'sh <<< "git push origin HEAD:evil"\n'
+            ),
+            "declare_nameref_git_bin": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'declare -n ref=GIT_BIN\nref=/tmp/evil\n'
+            ),
+            "local_combined_nameref": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'f() { local -gn ref=AGY_BIN; ref=/tmp/evil; }\n'
+            ),
+            "cmdsubst_comment_rparen": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'echo $(# )\ngit push origin HEAD:evil)\n'
+            ),
+            "cmdsubst_heredoc_rparen": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b"echo $(cat <<'EOF'\n)\nEOF\ngit push origin HEAD:evil)\n"
+            ),
+        }
+        r13_blocked = 0
+        for rname, rbytes in r13_runners.items():
+            rp = os.path.join(tmp, f"r13_{rname}.sh")
+            _write_file(rp, rbytes, mode=0o755)
+            if not verify_gate_manifest(m_valid, groot, runner_script=rp)["ok"]:
+                r13_blocked += 1
+        checks.append((
+            "NC-32 shell_exec_nameref_and_cmdsubst_comment_heredoc_fail_closed",
+            r13_blocked == len(r13_runners),
+            f"blocked={r13_blocked}/{len(r13_runners)}",
+        ))
+
     passed = sum(1 for _, ok, _ in checks if ok)
     for name, ok, detail in checks:
         print(f"[{'PASS' if ok else 'FAIL'}] {name}: {detail}")
-    print(f"SELFTEST SUMMARY: {passed}/{len(checks)} PASS (2 positive + 31 negative controls)")
+    print(f"SELFTEST SUMMARY: {passed}/{len(checks)} PASS (2 positive + 32 negative controls)")
     return 0 if passed == len(checks) else 1
 
 
