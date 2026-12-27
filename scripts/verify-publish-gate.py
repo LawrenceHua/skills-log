@@ -9,14 +9,17 @@ Zero third-party dependencies (Python 3 stdlib only). Fails closed on:
 - hidden Unicode bidirectional overrides or Unicode Tag characters
 - missing/tampered gate manifest files, path traversal (including multi-layer
   and non-converging percent-encoding), non-executable entrypoints, or runner
-  scripts that reassign SANITIZE_BIN, swallow gate errors (|| :, || echo,
-  || true, true || gate), or push without a fail-closed gate strictly before
-  every git push (including backslash continuations and same-line chains)
+  scripts that reassign SANITIZE_BIN (including prefixed or loop-var forms),
+  swallow gate errors (|| { true || exit 1; }, Form A conditional exits, || :,
+  || echo, || true, true || gate), hide gates or set -e inside dead/conditional/
+  loop/function/subshell blocks, or push without a dominating fail-closed gate
+  strictly before every git push (including apostrophe-in-double-quotes backslash
+  continuations, same-line chains, and $(git push))
 
 Modes:
   --repo <dir>                  Scan a public skills-log tree (default: .)
   --verify-gate-manifest <file> Verify a SHA-256-pinned gate package under --gate-root
-  --selftest                    Run hermetic positive + 13 negative controls
+  --selftest                    Run hermetic 2 positive + 17 negative controls
 """
 from __future__ import annotations
 
@@ -40,22 +43,26 @@ TRAVERSAL_RE = re.compile(r"(?:^|[/\\])\.\.(?:[/\\]|$)|%2e|%5c|\\", re.I)
 SANITIZE_DEF_EXACT_RE = re.compile(
     r'^SANITIZE_BIN="\$\{SKILLS_LOG_SANITIZE_BIN:-\$HERE/([^"}]+)\}"$'
 )
-SANITIZE_ASSIGN_ANY_RE = re.compile(
-    r"^(?:(?:export|local|declare|typeset|readonly)\s+(?:-[A-Za-z]+\s+)*)?SANITIZE_BIN(?:\+?=)|^unset\s+.*\bSANITIZE_BIN\b"
-)
-SET_ERREXIT_ON_RE = re.compile(r"^set\s+(?:-[A-Za-z]*e[A-Za-z]*|-o\s+errexit)\b")
-SET_ERREXIT_OFF_RE = re.compile(r"^set\s+(?:\+[A-Za-z]*e[A-Za-z]*|\+o\s+errexit)\b")
 IF_NEG_GATE_RE = re.compile(
-    r'^(?:if|elif)\s+!\s+(?:["\']?\$\{?SANITIZE_BIN\}?["\']?)(?:\s|$)'
+    r'^if\s+!\s+(?:["\']?\$\{?SANITIZE_BIN\}?["\']?)(?:\s|$)'
 )
 PLAIN_GATE_RE = re.compile(
     r'^(?:["\']?\$\{?SANITIZE_BIN\}?["\']?)(?:\s|$)'
 )
-EXIT_NONZERO_RE = re.compile(r"^(?:exit|return)\s+([1-9][0-9]*)\b")
-GIT_PUSH_CMD_RE = re.compile(
-    r'^(?:(?:if|elif)\s+(?:!\s+)?|!\s+)?(?:["\']?(?:\$\{?GIT_BIN\}?|(?:/[^\s"\']+/)?git)["\']?)\s+(?:[^\s;|&]+\s+)*push(?:\s|$)'
+EXIT_NONZERO_RE = re.compile(r"^exit\s+([1-9][0-9]*)\b")
+EXIT_ZERO_OR_RETURN_RE = re.compile(r"^(?:exit\s+0|return)\b")
+FUNC_DEF_RE = re.compile(
+    r'^(?:function\s+)?[A-Za-z_][A-Za-z0-9_-]*\s*\(\s*\)\s*(\{?)$|^function\s+[A-Za-z_][A-Za-z0-9_-]*\s*(\{?)$'
 )
-LOG_CMD_RE = re.compile(r"^(?:log|echo|printf|slack)\b")
+CASE_START_RE = re.compile(r"^case\b.*\bin(?:\s|$)")
+CASE_PATTERN_RE = re.compile(r"^\(?(?:[^)\s;|&]+(?:\s*\|\s*[^)\s;|&]+)*)\)\s*(.*)$")
+ASSIGN_WORD_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\+?=")
+GIT_OPTS_WITH_ARG = frozenset({
+    "-C", "-c", "--git-dir", "--work-tree", "--namespace",
+    "--super-prefix", "--config-env", "--exec-path",
+})
+WRAPPER_CMDS = frozenset({"command", "exec", "nohup", "time", "nice"})
+SHELL_EXEC_CMDS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "eval"})
 SELFTEST_BLOCK_START_RE = re.compile(r'^if\s+\[\s*"\$\{1:-\}"\s*=\s*"--selftest"\s*\];\s*then\b')
 
 KEY_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -244,36 +251,75 @@ def _join_backslash_continuations(
     logical: list[tuple[int, str]] = []
     buf = ""
     start_ln = 0
-    in_sq = False
+    frames: list[list[Any]] = [[False, False, 0]]
     for lineno, raw_ln in enumerate(lines, 1):
         if skip_rng is not None and skip_rng[0] <= lineno <= skip_rng[1]:
             if buf:
                 logical.append((start_ln, buf))
                 buf = ""
-                in_sq = False
+                frames = [[False, False, 0]]
             continue
         ln = raw_ln.rstrip("\r")
         if not buf:
             start_ln = lineno
         esc = False
-        for ch in ln:
+        i = 0
+        n = len(ln)
+        while i < n:
+            ch = ln[i]
+            in_sq, in_dq, _ = frames[-1]
+            if in_sq:
+                if ch == "'":
+                    frames[-1][0] = False
+                i += 1
+                continue
             if esc:
                 esc = False
+                i += 1
                 continue
-            if ch == "\\" and not in_sq:
+            if ch == "\\":
                 esc = True
+                i += 1
+                continue
+            if ch == "$" and i + 1 < n and ln[i + 1] == "(":
+                frames.append([False, False, 1])
+                i += 2
+                continue
+            if in_dq:
+                if ch == '"':
+                    frames[-1][1] = False
+                i += 1
                 continue
             if ch == "'":
-                in_sq = not in_sq
-        stripped_end = ln.rstrip(" \t")
-        bs_count = len(stripped_end) - len(stripped_end.rstrip("\\"))
-        if not in_sq and stripped_end == ln and bs_count % 2 == 1:
-            buf += ln[:-1] + " "
+                frames[-1][0] = True
+                i += 1
+                continue
+            if ch == '"':
+                frames[-1][1] = True
+                i += 1
+                continue
+            if len(frames) > 1:
+                if ch == "(":
+                    frames[-1][2] += 1
+                elif ch == ")":
+                    frames[-1][2] -= 1
+                    if frames[-1][2] == 0:
+                        frames.pop()
+                i += 1
+                continue
+            if ch == "#" and (i == 0 or ln[i - 1].isspace() or ln[i - 1] in ";|&()"):
+                break
+            i += 1
+
+        in_sq, in_dq, _ = frames[-1]
+        if esc:
+            buf += ln[:-1] + ("" if in_dq else " ")
+        elif in_sq or in_dq or len(frames) > 1:
+            buf += ln + "\n"
         else:
             buf += ln
             logical.append((start_ln, buf))
             buf = ""
-            in_sq = False
     if buf:
         logical.append((start_ln, buf))
     return logical
@@ -282,8 +328,7 @@ def _join_backslash_continuations(
 def _split_shell_segments(logical_lines: list[tuple[int, str]]) -> list[dict[str, Any]]:
     segments: list[dict[str, Any]] = []
     for lineno, line in logical_lines:
-        in_sq = False
-        in_dq = False
+        frames: list[list[Any]] = [[False, False, 0]]
         esc = False
         cur: list[str] = []
         op_before = "NL"
@@ -291,49 +336,83 @@ def _split_shell_segments(logical_lines: list[tuple[int, str]]) -> list[dict[str
         n = len(line)
         while i < n:
             ch = line[i]
+            in_sq, in_dq, _ = frames[-1]
+            if in_sq:
+                cur.append(ch)
+                if ch == "'":
+                    frames[-1][0] = False
+                i += 1
+                continue
             if esc:
                 cur.append(ch)
                 esc = False
                 i += 1
                 continue
-            if ch == "\\" and not in_sq:
+            if ch == "\\":
                 cur.append(ch)
                 esc = True
                 i += 1
                 continue
-            if ch == "'" and not in_dq:
-                in_sq = not in_sq
+            if ch == "$" and i + 1 < n and line[i + 1] == "(":
+                frames.append([False, False, 1])
+                cur.append("$(")
+                i += 2
+                continue
+            if in_dq:
+                cur.append(ch)
+                if ch == '"':
+                    frames[-1][1] = False
+                i += 1
+                continue
+            if ch == "'":
+                frames[-1][0] = True
                 cur.append(ch)
                 i += 1
                 continue
-            if ch == '"' and not in_sq:
-                in_dq = not in_dq
+            if ch == '"':
+                frames[-1][1] = True
                 cur.append(ch)
                 i += 1
                 continue
-            if not in_sq and not in_dq:
-                if ch == "#" and (i == 0 or line[i - 1].isspace() or line[i - 1] in ";|&("):
-                    break
-                op = None
-                step = 1
-                if line[i : i + 2] in ("&&", "||"):
-                    op = line[i : i + 2]
-                    step = 2
-                elif ch in (";", "|"):
-                    op = ch
-                if op is not None:
-                    text = "".join(cur).strip()
-                    if text:
-                        segments.append({
-                            "lineno": lineno,
-                            "text": text,
-                            "op_before": op_before,
-                            "op_after": op,
-                        })
-                    cur = []
-                    op_before = op
-                    i += step
-                    continue
+            if len(frames) > 1:
+                if ch == "(":
+                    frames[-1][2] += 1
+                elif ch == ")":
+                    frames[-1][2] -= 1
+                    if frames[-1][2] == 0:
+                        frames.pop()
+                cur.append(ch)
+                i += 1
+                continue
+            if ch == "#" and (i == 0 or line[i - 1].isspace() or line[i - 1] in ";|&()"):
+                break
+            op = None
+            step = 1
+            if line[i : i + 2] in ("&&", "||", ";;"):
+                op = line[i : i + 2]
+                step = 2
+            elif ch in (";", "|"):
+                op = ch
+            if op is not None:
+                text = "".join(cur).strip()
+                if text:
+                    segments.append({
+                        "lineno": lineno,
+                        "text": text,
+                        "op_before": op_before,
+                        "op_after": op,
+                    })
+                elif op == ";;":
+                    segments.append({
+                        "lineno": lineno,
+                        "text": ";;",
+                        "op_before": op_before,
+                        "op_after": ";;",
+                    })
+                cur = []
+                op_before = op
+                i += step
+                continue
             cur.append(ch)
             i += 1
         tail = "".join(cur).strip()
@@ -347,72 +426,552 @@ def _split_shell_segments(logical_lines: list[tuple[int, str]]) -> list[dict[str
     return segments
 
 
-def _strip_block_delims(text: str) -> str:
-    return text.strip().lstrip("{").rstrip("}").strip()
+def _split_shell_words(cmd: str) -> list[tuple[str, str]]:
+    words: list[tuple[str, str]] = []
+    raw_cur: list[str] = []
+    unq_cur: list[str] = []
+    frames: list[list[Any]] = [[False, False, 0]]
+    esc = False
+    i = 0
+    n = len(cmd)
+    while i < n:
+        ch = cmd[i]
+        in_sq, in_dq, _ = frames[-1]
+        if in_sq:
+            raw_cur.append(ch)
+            if ch == "'":
+                frames[-1][0] = False
+            else:
+                unq_cur.append(ch)
+            i += 1
+            continue
+        if esc:
+            raw_cur.append(ch)
+            unq_cur.append(ch)
+            esc = False
+            i += 1
+            continue
+        if ch == "\\":
+            raw_cur.append(ch)
+            esc = True
+            i += 1
+            continue
+        if ch == "$" and i + 1 < n and cmd[i + 1] == "(":
+            frames.append([False, False, 1])
+            raw_cur.append("$(")
+            unq_cur.append("$(")
+            i += 2
+            continue
+        if in_dq:
+            raw_cur.append(ch)
+            if ch == '"':
+                frames[-1][1] = False
+            else:
+                unq_cur.append(ch)
+            i += 1
+            continue
+        if ch == "'":
+            frames[-1][0] = True
+            raw_cur.append(ch)
+            i += 1
+            continue
+        if ch == '"':
+            frames[-1][1] = True
+            raw_cur.append(ch)
+            i += 1
+            continue
+        if len(frames) > 1:
+            if ch == "(":
+                frames[-1][2] += 1
+            elif ch == ")":
+                frames[-1][2] -= 1
+                if frames[-1][2] == 0:
+                    frames.pop()
+            raw_cur.append(ch)
+            unq_cur.append(ch)
+            i += 1
+            continue
+        if ch.isspace():
+            if raw_cur:
+                words.append(("".join(raw_cur), "".join(unq_cur)))
+                raw_cur = []
+                unq_cur = []
+            i += 1
+            continue
+        raw_cur.append(ch)
+        unq_cur.append(ch)
+        i += 1
+    if raw_cur:
+        words.append(("".join(raw_cur), "".join(unq_cur)))
+    return words
+
+
+def _extract_cmdsubst_bodies(cmd: str) -> list[str]:
+    bodies: list[str] = []
+    in_sq = False
+    in_dq = False
+    esc = False
+    i = 0
+    n = len(cmd)
+    while i < n:
+        ch = cmd[i]
+        if in_sq:
+            if ch == "'":
+                in_sq = False
+            i += 1
+            continue
+        if esc:
+            esc = False
+            i += 1
+            continue
+        if ch == "\\":
+            esc = True
+            i += 1
+            continue
+        if ch == "'" and not in_dq:
+            in_sq = True
+            i += 1
+            continue
+        if ch == '"':
+            in_dq = not in_dq
+            i += 1
+            continue
+        if ch == "$" and i + 1 < n and cmd[i + 1] == "(":
+            frames: list[list[Any]] = [[False, False, 1]]
+            s_esc = False
+            j = i + 2
+            while j < n and frames:
+                c = cmd[j]
+                fsq, fdq, _ = frames[-1]
+                if fsq:
+                    if c == "'":
+                        frames[-1][0] = False
+                    j += 1
+                    continue
+                if s_esc:
+                    s_esc = False
+                    j += 1
+                    continue
+                if c == "\\":
+                    s_esc = True
+                    j += 1
+                    continue
+                if c == "$" and j + 1 < n and cmd[j + 1] == "(":
+                    frames.append([False, False, 1])
+                    j += 2
+                    continue
+                if fdq:
+                    if c == '"':
+                        frames[-1][1] = False
+                    j += 1
+                    continue
+                if c == "'":
+                    frames[-1][0] = True
+                elif c == '"':
+                    frames[-1][1] = True
+                elif c == "(":
+                    frames[-1][2] += 1
+                elif c == ")":
+                    frames[-1][2] -= 1
+                    if frames[-1][2] == 0:
+                        frames.pop()
+                j += 1
+            if not frames:
+                bodies.append(cmd[i + 2 : j - 1])
+                i = j
+                continue
+        if ch == "`":
+            j = i + 1
+            b_esc = False
+            while j < n:
+                if b_esc:
+                    b_esc = False
+                elif cmd[j] == "\\":
+                    b_esc = True
+                elif cmd[j] == "`":
+                    break
+                j += 1
+            if j < n:
+                bodies.append(cmd[i + 1 : j])
+                i = j + 1
+                continue
+        i += 1
+    return bodies
+
+
+def _expand_segments(raw_segments: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for seg in raw_segments:
+        ln = seg["lineno"]
+        op_b = seg["op_before"]
+        op_a = seg["op_after"]
+        txt = seg["text"].strip()
+        if not txt:
+            continue
+        while txt:
+            m_fn = re.match(
+                r'^((?:function\s+)?[A-Za-z_][A-Za-z0-9_-]*\s*\(\s*\)\s*\{|function\s+[A-Za-z_][A-Za-z0-9_-]*\s*\{)\s*(.+)$',
+                txt,
+                re.S,
+            )
+            if m_fn:
+                out.append({"lineno": ln, "text": m_fn.group(1).strip(), "op_before": op_b, "op_after": "NL"})
+                txt = m_fn.group(2).strip()
+                op_b = "NL"
+                continue
+            if txt.startswith("{") and len(txt) > 1 and txt[1].isspace():
+                out.append({"lineno": ln, "text": "{", "op_before": op_b, "op_after": "NL"})
+                txt = txt[1:].strip()
+                op_b = "NL"
+                continue
+            if txt.startswith("(") and not txt.startswith("((") and len(txt) > 1:
+                if not re.match(r"^\([^)\s;|&]+\)", txt):
+                    out.append({"lineno": ln, "text": "(", "op_before": op_b, "op_after": "NL"})
+                    txt = txt[1:].strip()
+                    op_b = "NL"
+                    continue
+            m_kw = re.match(r"^(then|else|do)\s+(.+)$", txt, re.S)
+            if m_kw:
+                out.append({"lineno": ln, "text": m_kw.group(1), "op_before": op_b, "op_after": "NL"})
+                txt = m_kw.group(2).strip()
+                op_b = "NL"
+                continue
+            break
+
+        trailing: list[str] = []
+        while txt and txt not in ("}", ")"):
+            words = _split_shell_words(txt)
+            if len(words) >= 2 and words[-1][0] == "}":
+                idx_r = txt.rfind("}")
+                txt = txt[:idx_r].strip()
+                trailing.append("}")
+                continue
+            if len(words) >= 2 and words[-1][0] == ")":
+                idx_p = txt.rfind(")")
+                txt = txt[:idx_p].strip()
+                trailing.append(")")
+                continue
+            break
+
+        if txt:
+            out.append({
+                "lineno": ln,
+                "text": txt,
+                "op_before": op_b,
+                "op_after": "NL" if trailing else op_a,
+            })
+        for ti, ttok in enumerate(reversed(trailing)):
+            out.append({
+                "lineno": ln,
+                "text": ttok,
+                "op_before": "NL",
+                "op_after": op_a if ti == len(trailing) - 1 else "NL",
+            })
+        if op_a == ";;" and txt != ";;":
+            out.append({"lineno": ln, "text": ";;", "op_before": ";;", "op_after": "NL"})
+    return out
+
+
+def _segment_touches_sanitize_bin(cmd: str) -> bool:
+    words = _split_shell_words(cmd)
+    if not words:
+        return False
+    i = 0
+    while i < len(words) and words[i][0] in ("if", "elif", "!"):
+        i += 1
+    while i < len(words):
+        raw_w, _ = words[i]
+        m = ASSIGN_WORD_RE.match(raw_w)
+        if m:
+            if m.group(1) == "SANITIZE_BIN":
+                return True
+            i += 1
+            continue
+        break
+    if i < len(words):
+        cmd_word = words[i][1]
+        rest = words[i + 1 :]
+        if cmd_word in ("export", "local", "declare", "typeset", "readonly", "env"):
+            if any(re.match(r"^SANITIZE_BIN(?:\+?=|$)", unq_w) for _, unq_w in rest):
+                return True
+        elif cmd_word in ("unset", "read"):
+            if any(unq_w == "SANITIZE_BIN" for _, unq_w in rest):
+                return True
+        elif cmd_word in ("for", "select"):
+            if rest and rest[0][1] == "SANITIZE_BIN":
+                return True
+        elif cmd_word == "printf":
+            if any(
+                unq_w == "-v" and k + 1 < len(rest) and rest[k + 1][1] == "SANITIZE_BIN"
+                for k, (_, unq_w) in enumerate(rest)
+            ):
+                return True
+        elif cmd_word in ("eval", "source", "."):
+            if "SANITIZE_BIN" in cmd:
+                return True
+    return False
+
+
+def _segment_is_git_push(cmd: str, _depth: int = 0) -> bool:
+    words = _split_shell_words(cmd)
+    if not words:
+        return False
+    i = 0
+    while i < len(words):
+        raw_w, unq_w = words[i]
+        if raw_w in ("if", "elif", "!") or ASSIGN_WORD_RE.match(raw_w) or unq_w in WRAPPER_CMDS:
+            i += 1
+            continue
+        if unq_w == "env":
+            i += 1
+            while i < len(words) and (words[i][1].startswith("-") or ASSIGN_WORD_RE.match(words[i][0])):
+                i += 1
+            continue
+        break
+    if i < len(words):
+        prog = words[i][1]
+        base_prog = os.path.basename(prog)
+        if prog in ("git", "$GIT_BIN", "${GIT_BIN}") or prog.endswith("/git"):
+            j = i + 1
+            while j < len(words):
+                w = words[j][1]
+                if w == "--":
+                    j += 1
+                    break
+                if w in GIT_OPTS_WITH_ARG:
+                    j += 2
+                    continue
+                if w.startswith("-"):
+                    j += 1
+                    continue
+                if w == "push":
+                    return True
+                break
+        elif base_prog in SHELL_EXEC_CMDS:
+            joined = " ".join(unq_w for _, unq_w in words[i + 1 :])
+            if re.search(r"(?:git|\$\{?GIT_BIN\}?)\b.*\bpush\b", joined):
+                return True
+    if _depth < 2:
+        for body in _extract_cmdsubst_bodies(cmd):
+            for sub_seg in _split_shell_segments([(0, body)]):
+                if _segment_is_git_push(sub_seg["text"], _depth + 1):
+                    return True
+    return False
+
+
+def _segment_errexit_change(cmd: str) -> int:
+    words = _split_shell_words(cmd)
+    if not words or words[0][1] != "set":
+        return 0
+    state = 0
+    i = 1
+    while i < len(words):
+        w = words[i][1]
+        if w == "--":
+            break
+        if w == "-o" and i + 1 < len(words):
+            if words[i + 1][1] == "errexit":
+                state = 1
+            i += 2
+            continue
+        if w == "+o" and i + 1 < len(words):
+            if words[i + 1][1] == "errexit":
+                state = -1
+            i += 2
+            continue
+        if re.match(r"^-[A-Za-z]*e[A-Za-z]*$", w):
+            state = 1
+        elif re.match(r"^\+[A-Za-z]*e[A-Za-z]*$", w):
+            state = -1
+        i += 1
+    return state
+
+
+def _gate_dominates_push(
+    g_scope: tuple[tuple[str, int, int], ...],
+    p_scope: tuple[tuple[str, int, int], ...],
+) -> bool:
+    if len(g_scope) > len(p_scope) or p_scope[: len(g_scope)] != g_scope:
+        return False
+    extra = p_scope[len(g_scope) :]
+    if any(kind in ("loop", "fn") for kind, _, _ in extra):
+        return False
+    return True
 
 
 def check_runner_gate_precedes_push(
     runner_path: str,
     expected_entrypoint: str = "sanitize-gate.sh",
 ) -> tuple[bool, str]:
-    """Fail-closed shell verification of SANITIZE_BIN uniqueness and per-push gate enforcement."""
+    """Fail-closed shell verification of SANITIZE_BIN uniqueness and dominating per-push gate enforcement."""
     raw = read_regular_nofollow(runner_path, max_bytes=MAX_MANIFEST_BYTES)
     text = raw.decode("utf-8", errors="strict")
     lines = text.splitlines()
     skip_rng = _selftest_early_exit_line_range(lines)
     logical_lines = _join_backslash_continuations(lines, skip_rng)
-    segments = _split_shell_segments(logical_lines)
+    raw_segments = _split_shell_segments(logical_lines)
+    segments = _expand_segments(raw_segments)
 
-    assigns: list[tuple[int, str]] = []
-    for seg in segments:
-        cmd = _strip_block_delims(seg["text"])
-        if SANITIZE_ASSIGN_ANY_RE.match(cmd):
-            assigns.append((seg["lineno"], cmd))
-
-    entry_name = ""
-    entry_ok = False
-    if len(assigns) == 1:
-        m = SANITIZE_DEF_EXACT_RE.match(assigns[0][1])
-        if m:
-            entry_name = m.group(1)
-            entry_ok = entry_name == expected_entrypoint
-
+    scope_stack: list[tuple[str, int, int]] = []
+    next_bid = 1
+    pending_fn = False
+    unbalanced = False
+    assigns: list[tuple[int, str, tuple[tuple[str, int, int], ...], str, str, bool]] = []
     set_e_active = False
-    valid_gate_events: list[tuple[int, int]] = []
+    valid_gate_events: list[tuple[int, int, tuple[tuple[str, int, int], ...]]] = []
     invalid_gate_lines: list[int] = []
-    push_events: list[tuple[int, int]] = []
+    push_events: list[tuple[int, int, tuple[tuple[str, int, int], ...]]] = []
 
     num_segs = len(segments)
-    for idx, seg in enumerate(segments):
-        cmd = _strip_block_delims(seg["text"])
-        if not cmd:
-            continue
-        if SET_ERREXIT_ON_RE.match(cmd):
-            set_e_active = True
-            continue
-        if SET_ERREXIT_OFF_RE.match(cmd):
-            set_e_active = False
-            continue
-        if LOG_CMD_RE.match(cmd):
-            continue
-
-        if GIT_PUSH_CMD_RE.match(cmd):
-            push_events.append((idx, seg["lineno"]))
-
+    idx = 0
+    while idx < num_segs:
+        seg = segments[idx]
+        cmd = seg["text"].strip()
         op_before = seg["op_before"]
         op_after = seg["op_after"]
+        if not cmd:
+            idx += 1
+            continue
+
+        if cmd == "fi":
+            if scope_stack and scope_stack[-1][0] in ("if", "if_cond"):
+                scope_stack.pop()
+            else:
+                unbalanced = True
+            idx += 1
+            continue
+        if cmd == "done":
+            if scope_stack and scope_stack[-1][0] in ("loop", "loop_head"):
+                scope_stack.pop()
+            else:
+                unbalanced = True
+            idx += 1
+            continue
+        if cmd == "esac":
+            if scope_stack and scope_stack[-1][0] == "case":
+                scope_stack.pop()
+            else:
+                unbalanced = True
+            idx += 1
+            continue
+        if cmd == ";;":
+            if scope_stack and scope_stack[-1][0] == "case":
+                k, bid, br = scope_stack[-1]
+                scope_stack[-1] = (k, bid, br + 1)
+            idx += 1
+            continue
+        if cmd == "}" or re.match(r"^\}\s*(?:[0-9]*[<>].*|$)", cmd):
+            if scope_stack and scope_stack[-1][0] in ("brace", "fn"):
+                scope_stack.pop()
+            else:
+                unbalanced = True
+            idx += 1
+            continue
+        if cmd == ")":
+            if scope_stack and scope_stack[-1][0] == "subshell":
+                scope_stack.pop()
+            else:
+                unbalanced = True
+            idx += 1
+            continue
+
+        if scope_stack and scope_stack[-1][0] == "case":
+            mp = CASE_PATTERN_RE.match(cmd)
+            if mp and not FUNC_DEF_RE.match(cmd):
+                rest_cmd = mp.group(1).strip()
+                if not rest_cmd:
+                    idx += 1
+                    continue
+                cmd = rest_cmd
+
+        if cmd == "then":
+            if scope_stack and scope_stack[-1][0] == "if_cond":
+                _, bid, br = scope_stack[-1]
+                scope_stack[-1] = ("if", bid, br + 1)
+            idx += 1
+            continue
+        if cmd == "else":
+            if scope_stack and scope_stack[-1][0] == "if":
+                _, bid, br = scope_stack[-1]
+                scope_stack[-1] = ("if", bid, br + 1)
+            idx += 1
+            continue
+        if cmd == "do":
+            if scope_stack and scope_stack[-1][0] == "loop_head":
+                _, bid, _ = scope_stack[-1]
+                scope_stack[-1] = ("loop", bid, 0)
+            idx += 1
+            continue
+        if cmd == "{":
+            kind = "fn" if pending_fn else "brace"
+            pending_fn = False
+            scope_stack.append((kind, next_bid, 0))
+            next_bid += 1
+            idx += 1
+            continue
+        if cmd == "(":
+            pending_fn = False
+            scope_stack.append(("subshell", next_bid, 0))
+            next_bid += 1
+            idx += 1
+            continue
+
+        m_fn = FUNC_DEF_RE.match(cmd)
+        if m_fn:
+            if m_fn.group(1) or m_fn.group(2):
+                scope_stack.append(("fn", next_bid, 0))
+                next_bid += 1
+                pending_fn = False
+            else:
+                pending_fn = True
+            idx += 1
+            continue
+        pending_fn = False
+
+        if CASE_START_RE.match(cmd):
+            scope_stack.append(("case", next_bid, 0))
+            next_bid += 1
+            idx += 1
+            continue
+
+        in_cond_header = any(f[0] in ("if_cond", "loop_head") for f in scope_stack)
+        cur_scope = tuple(f for f in scope_stack if f[0] not in ("if_cond", "loop_head"))
+
+        if _segment_touches_sanitize_bin(cmd):
+            assigns.append((seg["lineno"], cmd, cur_scope, op_before, op_after, len(scope_stack) == 0))
+
+        er = _segment_errexit_change(cmd)
+        if er == -1:
+            set_e_active = False
+            idx += 1
+            continue
+        if er == 1:
+            if not scope_stack and op_before in ("NL", ";") and op_after in ("NL", ";"):
+                set_e_active = True
+            idx += 1
+            continue
 
         if IF_NEG_GATE_RE.match(cmd):
-            if op_before in ("||", "&&", "|") or op_after in ("||", "&&", "|"):
+            if in_cond_header or op_before in ("||", "&&", "|") or op_after in ("||", "&&", "|"):
                 invalid_gate_lines.append(seg["lineno"])
+                scope_stack.append(("if_cond", next_bid, -1))
+                next_bid += 1
+                idx += 1
                 continue
             has_then = False
-            has_exit_nonzero = False
-            has_push_in_fail_branch = False
+            has_uncond_exit = False
+            has_bad_in_fail = False
             depth = 1
-            for j in range(idx + 1, min(num_segs, idx + 25)):
-                sc = _strip_block_delims(segments[j]["text"])
-                if sc == "then":
+            brace_d = 0
+            loop_d = 0
+            case_d = 0
+            sub_d = 0
+            for j in range(idx + 1, num_segs):
+                sc = segments[j]["text"].strip()
+                sob = segments[j]["op_before"]
+                soa = segments[j]["op_after"]
+                at_direct_then = depth == 1 and brace_d == 0 and loop_d == 0 and case_d == 0 and sub_d == 0
+                if sc == "then" and at_direct_then:
                     has_then = True
                     continue
                 if re.match(r"^if\b", sc):
@@ -423,68 +982,163 @@ def check_runner_gate_precedes_push(
                     if depth == 0:
                         break
                     continue
-                if depth == 1 and re.match(r"^(?:else|elif)\b", sc):
+                if sc == "{":
+                    brace_d += 1
+                    continue
+                if sc == "}" or re.match(r"^\}\s*(?:[0-9]*[<>].*|$)", sc):
+                    brace_d = max(0, brace_d - 1)
+                    continue
+                if re.match(r"^(?:for|while|until|select)\b", sc):
+                    loop_d += 1
+                    continue
+                if sc == "done":
+                    loop_d = max(0, loop_d - 1)
+                    continue
+                if CASE_START_RE.match(sc):
+                    case_d += 1
+                    continue
+                if sc == "esac":
+                    case_d = max(0, case_d - 1)
+                    continue
+                if sc == "(":
+                    sub_d += 1
+                    continue
+                if sc == ")":
+                    sub_d = max(0, sub_d - 1)
+                    continue
+                if at_direct_then and re.match(r"^(?:else|elif)\b", sc):
                     break
-                if has_then and depth == 1:
-                    if GIT_PUSH_CMD_RE.match(sc):
-                        has_push_in_fail_branch = True
-                    if EXIT_NONZERO_RE.match(sc):
-                        has_exit_nonzero = True
-            if has_then and has_exit_nonzero and not has_push_in_fail_branch:
-                valid_gate_events.append((idx, seg["lineno"]))
+                if has_then and at_direct_then:
+                    if _segment_is_git_push(sc) or EXIT_ZERO_OR_RETURN_RE.match(sc):
+                        has_bad_in_fail = True
+                    if (
+                        EXIT_NONZERO_RE.match(sc)
+                        and sob in ("NL", ";")
+                        and soa in ("NL", ";")
+                        and not has_bad_in_fail
+                    ):
+                        has_uncond_exit = True
+                elif has_then and _segment_is_git_push(sc):
+                    has_bad_in_fail = True
+            if has_then and has_uncond_exit and not has_bad_in_fail and depth == 0:
+                valid_gate_events.append((idx, seg["lineno"], cur_scope))
             else:
                 invalid_gate_lines.append(seg["lineno"])
+            scope_stack.append(("if_cond", next_bid, -1))
+            next_bid += 1
+            idx += 1
+            continue
+
+        if _segment_is_git_push(cmd):
+            push_events.append((idx, seg["lineno"], cur_scope))
+
+        if re.match(r"^if\b", cmd):
+            scope_stack.append(("if_cond", next_bid, -1))
+            next_bid += 1
+            idx += 1
+            continue
+        if re.match(r"^elif\b", cmd):
+            if scope_stack and scope_stack[-1][0] == "if":
+                _, bid, br = scope_stack[-1]
+                scope_stack[-1] = ("if_cond", bid, br)
+            idx += 1
+            continue
+        if re.match(r"^(?:for|while|until|select)\b", cmd):
+            scope_stack.append(("loop_head", next_bid, -1))
+            next_bid += 1
+            idx += 1
             continue
 
         if PLAIN_GATE_RE.match(cmd):
-            if op_before in ("||", "&&", "|"):
+            if in_cond_header or op_before in ("||", "&&", "|"):
                 invalid_gate_lines.append(seg["lineno"])
+                idx += 1
                 continue
             if op_after == "||":
-                handler_exits = False
-                for j in range(idx + 1, min(num_segs, idx + 8)):
-                    hc_raw = segments[j]["text"].strip()
-                    hc = _strip_block_delims(hc_raw)
-                    if EXIT_NONZERO_RE.match(hc):
-                        handler_exits = True
-                        break
-                    if j == idx + 1 and not hc_raw.startswith("{"):
-                        break
-                    if hc_raw.endswith("}"):
-                        break
-                if handler_exits:
-                    valid_gate_events.append((idx, seg["lineno"]))
+                handler_ok = False
+                if idx + 1 < num_segs:
+                    nxt = segments[idx + 1]
+                    ntxt = nxt["text"].strip()
+                    if EXIT_NONZERO_RE.match(ntxt) and nxt["op_after"] in ("NL", ";"):
+                        handler_ok = True
+                    elif ntxt == "{":
+                        found_exit = False
+                        bad = False
+                        closed = False
+                        for j in range(idx + 2, min(num_segs, idx + 16)):
+                            hc = segments[j]["text"].strip()
+                            hob = segments[j]["op_before"]
+                            hoa = segments[j]["op_after"]
+                            if hc == "}" or re.match(r"^\}\s*(?:[0-9]*[<>].*|$)", hc):
+                                closed = True
+                                break
+                            if hc in ("{", "(", ")") or re.match(r"^(?:if|for|while|until|select|case)\b", hc):
+                                bad = True
+                                break
+                            if hob in ("&&", "||", "|") or hoa in ("&&", "||", "|"):
+                                bad = True
+                                break
+                            if _segment_is_git_push(hc) or EXIT_ZERO_OR_RETURN_RE.match(hc):
+                                bad = True
+                                break
+                            if EXIT_NONZERO_RE.match(hc):
+                                found_exit = True
+                        handler_ok = closed and found_exit and not bad
+                if handler_ok:
+                    valid_gate_events.append((idx, seg["lineno"], cur_scope))
                 else:
                     invalid_gate_lines.append(seg["lineno"])
+                idx += 1
                 continue
             if op_after == "&&":
-                if idx + 1 < num_segs and GIT_PUSH_CMD_RE.match(_strip_block_delims(segments[idx + 1]["text"])):
-                    valid_gate_events.append((idx, seg["lineno"]))
+                if idx + 1 < num_segs and _segment_is_git_push(segments[idx + 1]["text"].strip()):
+                    valid_gate_events.append((idx, seg["lineno"], cur_scope))
                 else:
                     invalid_gate_lines.append(seg["lineno"])
+                idx += 1
                 continue
             if op_after == "|":
                 invalid_gate_lines.append(seg["lineno"])
+                idx += 1
                 continue
             if set_e_active:
-                valid_gate_events.append((idx, seg["lineno"]))
+                valid_gate_events.append((idx, seg["lineno"], cur_scope))
             else:
                 invalid_gate_lines.append(seg["lineno"])
+            idx += 1
+            continue
 
-    gate_indices = [g_idx for g_idx, _ in valid_gate_events]
-    push_indices = [p_idx for p_idx, _ in push_events]
-    interleave_ok = len(push_indices) >= 1 and any(g < push_indices[0] for g in gate_indices)
+        idx += 1
+
+    if scope_stack:
+        unbalanced = True
+
+    entry_name = ""
+    entry_ok = False
+    if len(assigns) == 1:
+        _ln, a_cmd, _a_scope, a_ob, a_oa, is_top_level = assigns[0]
+        m = SANITIZE_DEF_EXACT_RE.match(a_cmd)
+        if m and is_top_level and a_ob in ("NL", ";") and a_oa in ("NL", ";"):
+            entry_name = m.group(1)
+            entry_ok = entry_name == expected_entrypoint
+
+    interleave_ok = len(push_events) >= 1
     if interleave_ok:
-        for k in range(1, len(push_indices)):
-            if not any(push_indices[k - 1] < g < push_indices[k] for g in gate_indices):
+        for k, (p_idx, _p_ln, p_scope) in enumerate(push_events):
+            prev_p_idx = -1 if k == 0 else push_events[k - 1][0]
+            dominated = any(
+                prev_p_idx < g_idx < p_idx and _gate_dominates_push(g_scope, p_scope)
+                for g_idx, _g_ln, g_scope in valid_gate_events
+            )
+            if not dominated:
                 interleave_ok = False
                 break
 
-    ok = entry_ok and interleave_ok and len(invalid_gate_lines) == 0
+    ok = entry_ok and interleave_ok and len(invalid_gate_lines) == 0 and not unbalanced
     return ok, (
         f"sanitize_bin={entry_name or 'MISSING'} assigns={len(assigns)} expected={expected_entrypoint} "
-        f"gate_lines={[ln for _, ln in valid_gate_events]} invalid_gates={invalid_gate_lines} "
-        f"push_lines={[ln for _, ln in push_events]}"
+        f"gate_lines={[ln for _, ln, _ in valid_gate_events]} invalid_gates={invalid_gate_lines} "
+        f"push_lines={[ln for _, ln, _ in push_events]} unbalanced={unbalanced}"
     )
 
 
@@ -821,10 +1475,153 @@ def run_selftest() -> int:
             f"blocked={p_blocked}/{len(parser_runners)}",
         ))
 
+        # NC-14: Unreachable exit in Form A / Form B gate handlers blocked
+        unreach_runners = {
+            "formB_brace_true_or_exit": (
+                b'#!/bin/bash\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR" || { true || exit 1; }\ngit push origin HEAD:main\n'
+            ),
+            "formA_multiline_true_or_exit": (
+                b'#!/bin/bash\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'if ! "$SANITIZE_BIN" "$RUN_DIR"; then\n  true || exit 1\nfi\ngit push origin HEAD:main\n'
+            ),
+            "formA_false_and_exit": (
+                b'#!/bin/bash\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'if ! "$SANITIZE_BIN" "$RUN_DIR"; then\n  false && exit 1\nfi\ngit push origin HEAD:main\n'
+            ),
+            "formA_nested_if_exit": (
+                b'#!/bin/bash\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'if ! "$SANITIZE_BIN" "$RUN_DIR"; then\n  if false; then exit 1; fi\nfi\ngit push origin HEAD:main\n'
+            ),
+            "formA_empty_loop_exit": (
+                b'#!/bin/bash\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'if ! "$SANITIZE_BIN" "$RUN_DIR"; then\n  for x in ; do exit 1; done\nfi\ngit push origin HEAD:main\n'
+            ),
+        }
+        ur_blocked = 0
+        for uname, ubytes in unreach_runners.items():
+            up = os.path.join(tmp, f"ur_{uname}.sh")
+            _write_file(up, ubytes, mode=0o755)
+            if not verify_gate_manifest(m_valid, groot, runner_script=up)["ok"]:
+                ur_blocked += 1
+        checks.append((
+            "NC-14 unreachable_exit_in_formA_and_formB_handlers_blocked",
+            ur_blocked == len(unreach_runners),
+            f"blocked={ur_blocked}/{len(unreach_runners)}",
+        ))
+
+        # NC-15: Prefix-assigned, exported, loop-var, and unset SANITIZE_BIN bypasses refused
+        sb_runners = {
+            "prefix_assign": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'X=1 SANITIZE_BIN="$HERE/evil.sh"\n"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+            ),
+            "export_second_arg": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'export FOO=1 SANITIZE_BIN="$HERE/evil.sh"\n"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+            ),
+            "for_loop_var": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'for SANITIZE_BIN in /tmp/evil.sh; do :; done\n"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+            ),
+            "unset_var": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'unset SANITIZE_BIN\n"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+            ),
+        }
+        sb_blocked = 0
+        for sname, sbytes in sb_runners.items():
+            sp = os.path.join(tmp, f"sb_{sname}.sh")
+            _write_file(sp, sbytes, mode=0o755)
+            if not verify_gate_manifest(m_valid, groot, runner_script=sp)["ok"]:
+                sb_blocked += 1
+        checks.append((
+            "NC-15 prefix_and_loop_sanitize_bin_reassignment_refused",
+            sb_blocked == len(sb_runners),
+            f"blocked={sb_blocked}/{len(sb_runners)}",
+        ))
+
+        # NC-16: Dead-block gates and conditional set -e refused
+        dead_runners = {
+            "dead_if_gate": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'if false; then\n  "$SANITIZE_BIN" "$RUN_DIR"\nfi\ngit push origin HEAD:main\n'
+            ),
+            "dead_if_formA": (
+                b'#!/bin/bash\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'if false; then\n  if ! "$SANITIZE_BIN" "$RUN_DIR"; then exit 1; fi\nfi\ngit push origin HEAD:main\n'
+            ),
+            "dead_if_set_e": (
+                b'#!/bin/bash\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'if false; then set -e; fi\n"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+            ),
+            "dead_loop_gate": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'for x in ; do "$SANITIZE_BIN" "$RUN_DIR"; done\ngit push origin HEAD:main\n'
+            ),
+            "dead_func_gate": (
+                b'#!/bin/bash\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'foo() {\n  if ! "$SANITIZE_BIN" "$RUN_DIR"; then exit 1; fi\n}\ngit push origin HEAD:main\n'
+            ),
+            "dead_subshell_gate": (
+                b'#!/bin/bash\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'( if ! "$SANITIZE_BIN" "$RUN_DIR"; then exit 1; fi )\ngit push origin HEAD:main\n'
+            ),
+            "else_branch_mismatch": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'if cond; then\n  "$SANITIZE_BIN" "$RUN_DIR"\nelse\n  git push origin HEAD:main\nfi\n'
+            ),
+            "if_cond_suppressed_set_e": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'if true; "$SANITIZE_BIN" "$RUN_DIR"; then :; fi\ngit push origin HEAD:main\n'
+            ),
+        }
+        d_blocked = 0
+        for dname, dbytes in dead_runners.items():
+            dp = os.path.join(tmp, f"dead_{dname}.sh")
+            _write_file(dp, dbytes, mode=0o755)
+            if not verify_gate_manifest(m_valid, groot, runner_script=dp)["ok"]:
+                d_blocked += 1
+        checks.append((
+            "NC-16 dead_block_gate_and_conditional_set_e_refused",
+            d_blocked == len(dead_runners),
+            f"blocked={d_blocked}/{len(dead_runners)}",
+        ))
+
+        # NC-17: Apostrophe and space in double-quoted git continuation + $(git push) caught
+        dq_runners = {
+            "apostrophe_in_dq": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'git -c "user.name=O\'Brien" \\\npush origin HEAD:main\n'
+            ),
+            "space_in_dq": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'git -c "user.name=John Doe" \\\npush origin HEAD:main\n'
+            ),
+            "cmdsubst_push": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'out=$(git push origin HEAD:main)\n'
+            ),
+        }
+        dq_blocked = 0
+        for qname, qbytes in dq_runners.items():
+            qp = os.path.join(tmp, f"dq_{qname}.sh")
+            _write_file(qp, qbytes, mode=0o755)
+            if not verify_gate_manifest(m_valid, groot, runner_script=qp)["ok"]:
+                dq_blocked += 1
+        checks.append((
+            "NC-17 apostrophe_and_space_in_dq_git_continuation_caught",
+            dq_blocked == len(dq_runners),
+            f"blocked={dq_blocked}/{len(dq_runners)}",
+        ))
+
     passed = sum(1 for _, ok, _ in checks if ok)
     for name, ok, detail in checks:
         print(f"[{'PASS' if ok else 'FAIL'}] {name}: {detail}")
-    print(f"SELFTEST SUMMARY: {passed}/{len(checks)} PASS (2 positive + 13 negative controls)")
+    print(f"SELFTEST SUMMARY: {passed}/{len(checks)} PASS (2 positive + 17 negative controls)")
     return 0 if passed == len(checks) else 1
 
 
