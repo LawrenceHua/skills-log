@@ -7,13 +7,14 @@ Zero third-party dependencies (Python 3 stdlib only). Fails closed on:
 - secret-shaped tokens (counts only, never prints matched values)
 - leaked local user home paths
 - hidden Unicode bidirectional overrides or Unicode Tag characters
-- missing/tampered gate manifest files, path traversal, non-executable entrypoints,
-  or runner scripts pushing without a preceding gate invocation
+- missing/tampered gate manifest files, path traversal (including multi-layer
+  and non-converging percent-encoding), non-executable entrypoints, or runner
+  scripts pushing without a fail-closed gate invocation strictly between pushes
 
 Modes:
   --repo <dir>                  Scan a public skills-log tree (default: .)
   --verify-gate-manifest <file> Verify a SHA-256-pinned gate package under --gate-root
-  --selftest                    Run hermetic positive + 9 negative controls
+  --selftest                    Run hermetic positive + 10 negative controls
 """
 from __future__ import annotations
 
@@ -30,8 +31,22 @@ from urllib.parse import unquote
 
 MAX_FILE_BYTES = 10 * 1024 * 1024
 MAX_MANIFEST_BYTES = 1_048_576
+MAX_UNQUOTE_PASSES = 6
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 TRAVERSAL_RE = re.compile(r"(?:^|[/\\])\.\.(?:[/\\]|$)|%2e|%5c|\\", re.I)
+
+SANITIZE_DEF_RE = re.compile(
+    r'^SANITIZE_BIN="\$\{SKILLS_LOG_SANITIZE_BIN:-\$HERE/([^"}]+)\}"', re.M
+)
+GATE_CALL_RE = re.compile(
+    r'(?:^|[;&|()]\s*|\bif\s+(?:!\s+)?)(?:["\']?\$\{?SANITIZE_BIN\}?["\']?)\s+'
+)
+SWALLOWED_GATE_RE = re.compile(r"(?:\|\|\s*(?:true|:)\b|;\s*true\b)")
+GIT_PUSH_RE = re.compile(
+    r'(?:^|[;&|()]\s*|\bif\s+(?:!\s+)?)(?:["\']?(?:\$\{?GIT_BIN\}?|(?:/[^\s"\']+/)?git)["\']?)\s+(?:[^\s;|&]+\s+)*push\b'
+)
+LOG_LINE_RE = re.compile(r"^(?:log|echo|printf|slack)\b")
+SELFTEST_BLOCK_START_RE = re.compile(r'^if\s+\[\s*"\$\{1:-\}"\s*=\s*"--selftest"\s*\];\s*then\b')
 
 KEY_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("github_pat", re.compile(r"\b(?:ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b")),
@@ -80,19 +95,21 @@ def sha256_bytes(data: bytes) -> str:
 
 
 def validate_rel_path(rel: Any) -> str:
-    """Reject absolute paths, traversal tokens, backslashes, and NUL bytes."""
+    """Reject absolute paths, traversal tokens, backslashes, NUL bytes, and non-converging % encoding."""
     if not isinstance(rel, str) or not rel or "\x00" in rel:
         raise ValueError("invalid or empty relative path")
     if rel.startswith("/") or rel.startswith("~") or "\\" in rel:
         raise ValueError(f"disallowed path prefix or separator: {rel!r}")
     cur = rel
-    for _ in range(4):
+    for _ in range(MAX_UNQUOTE_PASSES):
         if TRAVERSAL_RE.search(cur):
             raise ValueError(f"path traversal token rejected: {rel!r}")
         nxt = unquote(cur)
         if nxt == cur:
             break
         cur = nxt
+    if TRAVERSAL_RE.search(cur) or unquote(cur) != cur:
+        raise ValueError(f"excessive or unsafe percent-encoding rejected: {rel!r}")
     parts = [p for p in rel.split("/") if p != ""]
     if not parts or any(p in (".", "..") for p in parts):
         raise ValueError(f"dot segment rejected: {rel!r}")
@@ -192,21 +209,87 @@ def scan_public_repo(repo_root: str) -> dict[str, Any]:
     }
 
 
-def check_runner_gate_precedes_push(runner_path: str) -> tuple[bool, str]:
-    """Verify every uncommented 'push origin' in runner.sh is preceded by a distinct gate call."""
+def _strip_unquoted_comment(line: str) -> str:
+    in_sq = False
+    in_dq = False
+    esc = False
+    for idx, ch in enumerate(line):
+        if esc:
+            esc = False
+            continue
+        if ch == "\\" and not in_sq:
+            esc = True
+            continue
+        if ch == "'" and not in_dq:
+            in_sq = not in_sq
+        elif ch == '"' and not in_sq:
+            in_dq = not in_dq
+        elif ch == "#" and not in_sq and not in_dq:
+            return line[:idx]
+    return line
+
+
+def _selftest_early_exit_line_range(lines: list[str]) -> tuple[int, int] | None:
+    start = None
+    for idx, ln in enumerate(lines, 1):
+        if SELFTEST_BLOCK_START_RE.match(ln):
+            start = idx
+            break
+    if start is None:
+        return None
+    saw_exit_zero = False
+    for idx in range(start + 1, len(lines) + 1):
+        raw = lines[idx - 1]
+        if re.match(r"^\s*exit\s+0\b", raw):
+            saw_exit_zero = True
+        if raw.rstrip() == "fi":
+            return (start, idx) if saw_exit_zero else None
+    return None
+
+
+def check_runner_gate_precedes_push(
+    runner_path: str,
+    expected_entrypoint: str = "sanitize-gate.sh",
+) -> tuple[bool, str]:
+    """Verify SANITIZE_BIN matches expected_entrypoint and a fail-closed gate precedes every git push."""
     raw = read_regular_nofollow(runner_path, max_bytes=MAX_MANIFEST_BYTES)
     text = raw.decode("utf-8", errors="strict")
+    m = SANITIZE_DEF_RE.search(text)
+    entry_name = m.group(1) if m else ""
+    entry_ok = bool(entry_name) and entry_name == expected_entrypoint
+
     lines = text.splitlines()
-    has_bin = bool(re.search(r'^SANITIZE_BIN="\$\{SKILLS_LOG_SANITIZE_BIN:-\$HERE/([^"}]+)\}"', text, re.M))
-    gate_lines = [i for i, ln in enumerate(lines, 1) if '"$SANITIZE_BIN"' in ln and not ln.lstrip().startswith("#")]
-    push_lines = [i for i, ln in enumerate(lines, 1) if "push origin" in ln and not ln.lstrip().startswith("#")]
-    ok = (
-        has_bin
-        and len(push_lines) >= 1
-        and len(gate_lines) >= len(push_lines)
-        and all(sum(1 for g in gate_lines if g < p) >= k for k, p in enumerate(push_lines, 1))
+    skip_rng = _selftest_early_exit_line_range(lines)
+    gate_lines: list[int] = []
+    swallowed_gates: list[int] = []
+    push_lines: list[int] = []
+
+    for lineno, raw_ln in enumerate(lines, 1):
+        if skip_rng is not None and skip_rng[0] <= lineno <= skip_rng[1]:
+            continue
+        code = _strip_unquoted_comment(raw_ln).strip()
+        if not code or LOG_LINE_RE.match(code):
+            continue
+        if GATE_CALL_RE.search(code):
+            if SWALLOWED_GATE_RE.search(code):
+                swallowed_gates.append(lineno)
+            else:
+                gate_lines.append(lineno)
+        if GIT_PUSH_RE.search(code):
+            push_lines.append(lineno)
+
+    interleave_ok = len(push_lines) >= 1 and any(g < push_lines[0] for g in gate_lines)
+    if interleave_ok:
+        for k in range(1, len(push_lines)):
+            if not any(push_lines[k - 1] < g < push_lines[k] for g in gate_lines):
+                interleave_ok = False
+                break
+
+    ok = entry_ok and interleave_ok and len(swallowed_gates) == 0
+    return ok, (
+        f"sanitize_bin={entry_name or 'MISSING'} expected={expected_entrypoint} "
+        f"gate_lines={gate_lines} swallowed_gates={swallowed_gates} push_lines={push_lines}"
     )
-    return ok, f"has_bin={has_bin} gate_lines={gate_lines} push_lines={push_lines}"
 
 
 def verify_gate_manifest(
@@ -263,7 +346,9 @@ def verify_gate_manifest(
     runner_detail = "skipped"
     if runner_script is not None:
         try:
-            r_ok, runner_detail = check_runner_gate_precedes_push(runner_script)
+            r_ok, runner_detail = check_runner_gate_precedes_push(
+                runner_script, expected_entrypoint=clean_entry
+            )
             if not r_ok:
                 errors.append(f"runner_gate_order_failed:{runner_detail}")
         except Exception as exc:
@@ -287,7 +372,7 @@ def _write_file(path: str, content: bytes, mode: int = 0o644) -> None:
 
 
 def run_selftest() -> int:
-    """Hermetic positive + 9 negative controls in a temporary directory."""
+    """Hermetic positive (2) + negative (10) controls in a temporary directory."""
     checks: list[tuple[str, bool, str]] = []
     with tempfile.TemporaryDirectory(prefix="skills-log-gate-st-") as tmp:
         # POS-01: clean public repo tree
@@ -297,7 +382,7 @@ def run_selftest() -> int:
         p1 = scan_public_repo(repo)
         checks.append(("POS-01 clean_public_repo", p1["ok"] and p1["files_scanned"] == 2, f"files={p1['files_scanned']}"))
 
-        # POS-02: valid gate manifest + executable gate + runner with gate-before-push
+        # POS-02: valid gate manifest + executable gate + runner with interleaved gates before both pushes
         groot = os.path.join(tmp, "gate_valid")
         gate_bytes = b"#!/bin/bash\necho CLEAN\n"
         core_bytes = b"print('ok')\n"
@@ -307,7 +392,8 @@ def run_selftest() -> int:
         _write_file(
             runner_ok,
             b'#!/bin/bash\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
-            b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n',
+            b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+            b'"$SANITIZE_BIN" "$RUN_DIR"\n"$GIT_BIN" -C "$RUN_DIR" push origin HEAD:main\n',
             mode=0o755,
         )
         m_valid = os.path.join(tmp, "manifest_valid.json")
@@ -356,8 +442,16 @@ def run_selftest() -> int:
             f"repo={n3_repo['ok']} man={n3_man['ok']} gate={n3_gate['ok']}",
         ))
 
-        # NC-04: path traversal / absolute / encoded / backslash / NUL in manifest
-        bad_paths = ("../escape.sh", "/etc/passwd", "%2e%2e/escape.sh", "gate\\..\\x", "a\x00b")
+        # NC-04: path traversal / absolute / 5x & 8x non-converging encoded / backslash / NUL in manifest
+        bad_paths = (
+            "../escape.sh",
+            "/etc/passwd",
+            "%2e%2e/escape.sh",
+            "%252525252e%252525252e/escape.sh",
+            "%25252525252525252e%25252525252525252e/escape.sh",
+            "gate\\..\\x",
+            "a\x00b",
+        )
         trav_blocked = 0
         for bp in bad_paths:
             try:
@@ -374,7 +468,7 @@ def run_selftest() -> int:
         )
         n4_man = verify_gate_manifest(m_trav, groot)
         checks.append((
-            "NC-04 traversal_paths_refused_fail_closed",
+            "NC-04 traversal_and_5x_8x_encoded_paths_refused",
             trav_blocked == len(bad_paths) and not n4_man["ok"],
             f"blocked={trav_blocked}/{len(bad_paths)} man_ok={n4_man['ok']}",
         ))
@@ -412,16 +506,41 @@ def run_selftest() -> int:
             f"enc={n7['counts']['ENC']}",
         ))
 
-        # NC-08: runner pushing without preceding gate call
-        runner_bad = os.path.join(tmp, "runner_bad.sh")
-        _write_file(
-            runner_bad,
-            b'#!/bin/bash\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
-            b'git push origin HEAD:main\n"$SANITIZE_BIN" "$RUN_DIR"\n',
-            mode=0o755,
-        )
-        n8 = verify_gate_manifest(m_valid, groot, runner_script=runner_bad)
-        checks.append(("NC-08 runner_push_before_gate_blocked", not n8["ok"], f"errors={n8['errors']}"))
+        # NC-08: runner push-before-gate + double-gate-then-two-pushes + evil.sh + git push --force + || true
+        bad_runners = {
+            "push_before_gate": (
+                b'#!/bin/bash\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'git push origin HEAD:main\n"$SANITIZE_BIN" "$RUN_DIR"\n'
+            ),
+            "gate_gate_push_mutate_push": (
+                b'#!/bin/bash\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\n"$SANITIZE_BIN" "$RUN_DIR"\n'
+                b'git push origin HEAD:main\necho x > y\ngit push origin HEAD:main\n'
+            ),
+            "wrong_entrypoint": (
+                b'#!/bin/bash\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/evil.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+            ),
+            "force_push": (
+                b'#!/bin/bash\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\ngit push --force origin HEAD:main\n'
+            ),
+            "swallowed_gate": (
+                b'#!/bin/bash\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR" || true\ngit push origin HEAD:main\n'
+            ),
+        }
+        r_blocked = 0
+        for rname, rbytes in bad_runners.items():
+            rp = os.path.join(tmp, f"runner_{rname}.sh")
+            _write_file(rp, rbytes, mode=0o755)
+            if not verify_gate_manifest(m_valid, groot, runner_script=rp)["ok"]:
+                r_blocked += 1
+        checks.append((
+            "NC-08 runner_bypasses_all_blocked",
+            r_blocked == len(bad_runners),
+            f"blocked={r_blocked}/{len(bad_runners)}",
+        ))
 
         # NC-09: FIFO refused non-blockingly via O_NONBLOCK
         fifo_p = os.path.join(tmp, "trap.fifo")
@@ -429,10 +548,16 @@ def run_selftest() -> int:
         n9 = verify_gate_manifest(fifo_p, groot)
         checks.append(("NC-09 fifo_manifest_refused_nonblocking", not n9["ok"], f"errors={n9['errors']}"))
 
+        # NC-10: symlinked runner script refused fail-closed
+        sym_r = os.path.join(tmp, "runner_sym.sh")
+        os.symlink(runner_ok, sym_r)
+        n10 = verify_gate_manifest(m_valid, groot, runner_script=sym_r)
+        checks.append(("NC-10 symlinked_runner_refused", not n10["ok"], f"errors={n10['errors']}"))
+
     passed = sum(1 for _, ok, _ in checks if ok)
     for name, ok, detail in checks:
         print(f"[{'PASS' if ok else 'FAIL'}] {name}: {detail}")
-    print(f"SELFTEST SUMMARY: {passed}/{len(checks)} PASS (2 positive + 9 negative controls)")
+    print(f"SELFTEST SUMMARY: {passed}/{len(checks)} PASS (2 positive + 10 negative controls)")
     return 0 if passed == len(checks) else 1
 
 
