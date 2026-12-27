@@ -9,12 +9,14 @@ Zero third-party dependencies (Python 3 stdlib only). Fails closed on:
 - hidden Unicode bidirectional overrides or Unicode Tag characters
 - missing/tampered gate manifest files, path traversal (including multi-layer
   and non-converging percent-encoding), non-executable entrypoints, or runner
-  scripts pushing without a fail-closed gate invocation strictly between pushes
+  scripts that reassign SANITIZE_BIN, swallow gate errors (|| :, || echo,
+  || true, true || gate), or push without a fail-closed gate strictly before
+  every git push (including backslash continuations and same-line chains)
 
 Modes:
   --repo <dir>                  Scan a public skills-log tree (default: .)
   --verify-gate-manifest <file> Verify a SHA-256-pinned gate package under --gate-root
-  --selftest                    Run hermetic positive + 10 negative controls
+  --selftest                    Run hermetic positive + 13 negative controls
 """
 from __future__ import annotations
 
@@ -35,17 +37,25 @@ MAX_UNQUOTE_PASSES = 6
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 TRAVERSAL_RE = re.compile(r"(?:^|[/\\])\.\.(?:[/\\]|$)|%2e|%5c|\\", re.I)
 
-SANITIZE_DEF_RE = re.compile(
-    r'^SANITIZE_BIN="\$\{SKILLS_LOG_SANITIZE_BIN:-\$HERE/([^"}]+)\}"', re.M
+SANITIZE_DEF_EXACT_RE = re.compile(
+    r'^SANITIZE_BIN="\$\{SKILLS_LOG_SANITIZE_BIN:-\$HERE/([^"}]+)\}"$'
 )
-GATE_CALL_RE = re.compile(
-    r'(?:^|[;&|()]\s*|\bif\s+(?:!\s+)?)(?:["\']?\$\{?SANITIZE_BIN\}?["\']?)\s+'
+SANITIZE_ASSIGN_ANY_RE = re.compile(
+    r"^(?:(?:export|local|declare|typeset|readonly)\s+(?:-[A-Za-z]+\s+)*)?SANITIZE_BIN(?:\+?=)|^unset\s+.*\bSANITIZE_BIN\b"
 )
-SWALLOWED_GATE_RE = re.compile(r"(?:\|\|\s*(?:true|:)\b|;\s*true\b)")
-GIT_PUSH_RE = re.compile(
-    r'(?:^|[;&|()]\s*|\bif\s+(?:!\s+)?)(?:["\']?(?:\$\{?GIT_BIN\}?|(?:/[^\s"\']+/)?git)["\']?)\s+(?:[^\s;|&]+\s+)*push\b'
+SET_ERREXIT_ON_RE = re.compile(r"^set\s+(?:-[A-Za-z]*e[A-Za-z]*|-o\s+errexit)\b")
+SET_ERREXIT_OFF_RE = re.compile(r"^set\s+(?:\+[A-Za-z]*e[A-Za-z]*|\+o\s+errexit)\b")
+IF_NEG_GATE_RE = re.compile(
+    r'^(?:if|elif)\s+!\s+(?:["\']?\$\{?SANITIZE_BIN\}?["\']?)(?:\s|$)'
 )
-LOG_LINE_RE = re.compile(r"^(?:log|echo|printf|slack)\b")
+PLAIN_GATE_RE = re.compile(
+    r'^(?:["\']?\$\{?SANITIZE_BIN\}?["\']?)(?:\s|$)'
+)
+EXIT_NONZERO_RE = re.compile(r"^(?:exit|return)\s+([1-9][0-9]*)\b")
+GIT_PUSH_CMD_RE = re.compile(
+    r'^(?:(?:if|elif)\s+(?:!\s+)?|!\s+)?(?:["\']?(?:\$\{?GIT_BIN\}?|(?:/[^\s"\']+/)?git)["\']?)\s+(?:[^\s;|&]+\s+)*push(?:\s|$)'
+)
+LOG_CMD_RE = re.compile(r"^(?:log|echo|printf|slack)\b")
 SELFTEST_BLOCK_START_RE = re.compile(r'^if\s+\[\s*"\$\{1:-\}"\s*=\s*"--selftest"\s*\];\s*then\b')
 
 KEY_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -209,26 +219,6 @@ def scan_public_repo(repo_root: str) -> dict[str, Any]:
     }
 
 
-def _strip_unquoted_comment(line: str) -> str:
-    in_sq = False
-    in_dq = False
-    esc = False
-    for idx, ch in enumerate(line):
-        if esc:
-            esc = False
-            continue
-        if ch == "\\" and not in_sq:
-            esc = True
-            continue
-        if ch == "'" and not in_dq:
-            in_sq = not in_sq
-        elif ch == '"' and not in_sq:
-            in_dq = not in_dq
-        elif ch == "#" and not in_sq and not in_dq:
-            return line[:idx]
-    return line
-
-
 def _selftest_early_exit_line_range(lines: list[str]) -> tuple[int, int] | None:
     start = None
     for idx, ln in enumerate(lines, 1):
@@ -247,48 +237,254 @@ def _selftest_early_exit_line_range(lines: list[str]) -> tuple[int, int] | None:
     return None
 
 
+def _join_backslash_continuations(
+    lines: list[str],
+    skip_rng: tuple[int, int] | None,
+) -> list[tuple[int, str]]:
+    logical: list[tuple[int, str]] = []
+    buf = ""
+    start_ln = 0
+    in_sq = False
+    for lineno, raw_ln in enumerate(lines, 1):
+        if skip_rng is not None and skip_rng[0] <= lineno <= skip_rng[1]:
+            if buf:
+                logical.append((start_ln, buf))
+                buf = ""
+                in_sq = False
+            continue
+        ln = raw_ln.rstrip("\r")
+        if not buf:
+            start_ln = lineno
+        esc = False
+        for ch in ln:
+            if esc:
+                esc = False
+                continue
+            if ch == "\\" and not in_sq:
+                esc = True
+                continue
+            if ch == "'":
+                in_sq = not in_sq
+        stripped_end = ln.rstrip(" \t")
+        bs_count = len(stripped_end) - len(stripped_end.rstrip("\\"))
+        if not in_sq and stripped_end == ln and bs_count % 2 == 1:
+            buf += ln[:-1] + " "
+        else:
+            buf += ln
+            logical.append((start_ln, buf))
+            buf = ""
+            in_sq = False
+    if buf:
+        logical.append((start_ln, buf))
+    return logical
+
+
+def _split_shell_segments(logical_lines: list[tuple[int, str]]) -> list[dict[str, Any]]:
+    segments: list[dict[str, Any]] = []
+    for lineno, line in logical_lines:
+        in_sq = False
+        in_dq = False
+        esc = False
+        cur: list[str] = []
+        op_before = "NL"
+        i = 0
+        n = len(line)
+        while i < n:
+            ch = line[i]
+            if esc:
+                cur.append(ch)
+                esc = False
+                i += 1
+                continue
+            if ch == "\\" and not in_sq:
+                cur.append(ch)
+                esc = True
+                i += 1
+                continue
+            if ch == "'" and not in_dq:
+                in_sq = not in_sq
+                cur.append(ch)
+                i += 1
+                continue
+            if ch == '"' and not in_sq:
+                in_dq = not in_dq
+                cur.append(ch)
+                i += 1
+                continue
+            if not in_sq and not in_dq:
+                if ch == "#" and (i == 0 or line[i - 1].isspace() or line[i - 1] in ";|&("):
+                    break
+                op = None
+                step = 1
+                if line[i : i + 2] in ("&&", "||"):
+                    op = line[i : i + 2]
+                    step = 2
+                elif ch in (";", "|"):
+                    op = ch
+                if op is not None:
+                    text = "".join(cur).strip()
+                    if text:
+                        segments.append({
+                            "lineno": lineno,
+                            "text": text,
+                            "op_before": op_before,
+                            "op_after": op,
+                        })
+                    cur = []
+                    op_before = op
+                    i += step
+                    continue
+            cur.append(ch)
+            i += 1
+        tail = "".join(cur).strip()
+        if tail:
+            segments.append({
+                "lineno": lineno,
+                "text": tail,
+                "op_before": op_before,
+                "op_after": "NL",
+            })
+    return segments
+
+
+def _strip_block_delims(text: str) -> str:
+    return text.strip().lstrip("{").rstrip("}").strip()
+
+
 def check_runner_gate_precedes_push(
     runner_path: str,
     expected_entrypoint: str = "sanitize-gate.sh",
 ) -> tuple[bool, str]:
-    """Verify SANITIZE_BIN matches expected_entrypoint and a fail-closed gate precedes every git push."""
+    """Fail-closed shell verification of SANITIZE_BIN uniqueness and per-push gate enforcement."""
     raw = read_regular_nofollow(runner_path, max_bytes=MAX_MANIFEST_BYTES)
     text = raw.decode("utf-8", errors="strict")
-    m = SANITIZE_DEF_RE.search(text)
-    entry_name = m.group(1) if m else ""
-    entry_ok = bool(entry_name) and entry_name == expected_entrypoint
-
     lines = text.splitlines()
     skip_rng = _selftest_early_exit_line_range(lines)
-    gate_lines: list[int] = []
-    swallowed_gates: list[int] = []
-    push_lines: list[int] = []
+    logical_lines = _join_backslash_continuations(lines, skip_rng)
+    segments = _split_shell_segments(logical_lines)
 
-    for lineno, raw_ln in enumerate(lines, 1):
-        if skip_rng is not None and skip_rng[0] <= lineno <= skip_rng[1]:
+    assigns: list[tuple[int, str]] = []
+    for seg in segments:
+        cmd = _strip_block_delims(seg["text"])
+        if SANITIZE_ASSIGN_ANY_RE.match(cmd):
+            assigns.append((seg["lineno"], cmd))
+
+    entry_name = ""
+    entry_ok = False
+    if len(assigns) == 1:
+        m = SANITIZE_DEF_EXACT_RE.match(assigns[0][1])
+        if m:
+            entry_name = m.group(1)
+            entry_ok = entry_name == expected_entrypoint
+
+    set_e_active = False
+    valid_gate_events: list[tuple[int, int]] = []
+    invalid_gate_lines: list[int] = []
+    push_events: list[tuple[int, int]] = []
+
+    num_segs = len(segments)
+    for idx, seg in enumerate(segments):
+        cmd = _strip_block_delims(seg["text"])
+        if not cmd:
             continue
-        code = _strip_unquoted_comment(raw_ln).strip()
-        if not code or LOG_LINE_RE.match(code):
+        if SET_ERREXIT_ON_RE.match(cmd):
+            set_e_active = True
             continue
-        if GATE_CALL_RE.search(code):
-            if SWALLOWED_GATE_RE.search(code):
-                swallowed_gates.append(lineno)
+        if SET_ERREXIT_OFF_RE.match(cmd):
+            set_e_active = False
+            continue
+        if LOG_CMD_RE.match(cmd):
+            continue
+
+        if GIT_PUSH_CMD_RE.match(cmd):
+            push_events.append((idx, seg["lineno"]))
+
+        op_before = seg["op_before"]
+        op_after = seg["op_after"]
+
+        if IF_NEG_GATE_RE.match(cmd):
+            if op_before in ("||", "&&", "|") or op_after in ("||", "&&", "|"):
+                invalid_gate_lines.append(seg["lineno"])
+                continue
+            has_then = False
+            has_exit_nonzero = False
+            has_push_in_fail_branch = False
+            depth = 1
+            for j in range(idx + 1, min(num_segs, idx + 25)):
+                sc = _strip_block_delims(segments[j]["text"])
+                if sc == "then":
+                    has_then = True
+                    continue
+                if re.match(r"^if\b", sc):
+                    depth += 1
+                    continue
+                if sc == "fi":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                    continue
+                if depth == 1 and re.match(r"^(?:else|elif)\b", sc):
+                    break
+                if has_then and depth == 1:
+                    if GIT_PUSH_CMD_RE.match(sc):
+                        has_push_in_fail_branch = True
+                    if EXIT_NONZERO_RE.match(sc):
+                        has_exit_nonzero = True
+            if has_then and has_exit_nonzero and not has_push_in_fail_branch:
+                valid_gate_events.append((idx, seg["lineno"]))
             else:
-                gate_lines.append(lineno)
-        if GIT_PUSH_RE.search(code):
-            push_lines.append(lineno)
+                invalid_gate_lines.append(seg["lineno"])
+            continue
 
-    interleave_ok = len(push_lines) >= 1 and any(g < push_lines[0] for g in gate_lines)
+        if PLAIN_GATE_RE.match(cmd):
+            if op_before in ("||", "&&", "|"):
+                invalid_gate_lines.append(seg["lineno"])
+                continue
+            if op_after == "||":
+                handler_exits = False
+                for j in range(idx + 1, min(num_segs, idx + 8)):
+                    hc_raw = segments[j]["text"].strip()
+                    hc = _strip_block_delims(hc_raw)
+                    if EXIT_NONZERO_RE.match(hc):
+                        handler_exits = True
+                        break
+                    if j == idx + 1 and not hc_raw.startswith("{"):
+                        break
+                    if hc_raw.endswith("}"):
+                        break
+                if handler_exits:
+                    valid_gate_events.append((idx, seg["lineno"]))
+                else:
+                    invalid_gate_lines.append(seg["lineno"])
+                continue
+            if op_after == "&&":
+                if idx + 1 < num_segs and GIT_PUSH_CMD_RE.match(_strip_block_delims(segments[idx + 1]["text"])):
+                    valid_gate_events.append((idx, seg["lineno"]))
+                else:
+                    invalid_gate_lines.append(seg["lineno"])
+                continue
+            if op_after == "|":
+                invalid_gate_lines.append(seg["lineno"])
+                continue
+            if set_e_active:
+                valid_gate_events.append((idx, seg["lineno"]))
+            else:
+                invalid_gate_lines.append(seg["lineno"])
+
+    gate_indices = [g_idx for g_idx, _ in valid_gate_events]
+    push_indices = [p_idx for p_idx, _ in push_events]
+    interleave_ok = len(push_indices) >= 1 and any(g < push_indices[0] for g in gate_indices)
     if interleave_ok:
-        for k in range(1, len(push_lines)):
-            if not any(push_lines[k - 1] < g < push_lines[k] for g in gate_lines):
+        for k in range(1, len(push_indices)):
+            if not any(push_indices[k - 1] < g < push_indices[k] for g in gate_indices):
                 interleave_ok = False
                 break
 
-    ok = entry_ok and interleave_ok and len(swallowed_gates) == 0
+    ok = entry_ok and interleave_ok and len(invalid_gate_lines) == 0
     return ok, (
-        f"sanitize_bin={entry_name or 'MISSING'} expected={expected_entrypoint} "
-        f"gate_lines={gate_lines} swallowed_gates={swallowed_gates} push_lines={push_lines}"
+        f"sanitize_bin={entry_name or 'MISSING'} assigns={len(assigns)} expected={expected_entrypoint} "
+        f"gate_lines={[ln for _, ln in valid_gate_events]} invalid_gates={invalid_gate_lines} "
+        f"push_lines={[ln for _, ln in push_events]}"
     )
 
 
@@ -372,7 +568,7 @@ def _write_file(path: str, content: bytes, mode: int = 0o644) -> None:
 
 
 def run_selftest() -> int:
-    """Hermetic positive (2) + negative (10) controls in a temporary directory."""
+    """Hermetic positive (2) + negative (13) controls in a temporary directory."""
     checks: list[tuple[str, bool, str]] = []
     with tempfile.TemporaryDirectory(prefix="skills-log-gate-st-") as tmp:
         # POS-01: clean public repo tree
@@ -382,7 +578,7 @@ def run_selftest() -> int:
         p1 = scan_public_repo(repo)
         checks.append(("POS-01 clean_public_repo", p1["ok"] and p1["files_scanned"] == 2, f"files={p1['files_scanned']}"))
 
-        # POS-02: valid gate manifest + executable gate + runner with interleaved gates before both pushes
+        # POS-02: valid gate manifest + executable gate + fail-closed runner with interleaved gates
         groot = os.path.join(tmp, "gate_valid")
         gate_bytes = b"#!/bin/bash\necho CLEAN\n"
         core_bytes = b"print('ok')\n"
@@ -391,9 +587,11 @@ def run_selftest() -> int:
         runner_ok = os.path.join(tmp, "runner_ok.sh")
         _write_file(
             runner_ok,
-            b'#!/bin/bash\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
-            b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
-            b'"$SANITIZE_BIN" "$RUN_DIR"\n"$GIT_BIN" -C "$RUN_DIR" push origin HEAD:main\n',
+            b'#!/bin/bash\nset -uo pipefail\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+            b'if ! "$SANITIZE_BIN" "$RUN_DIR"; then\n  exit 1\nfi\n'
+            b'git push origin HEAD:main\n'
+            b'"$SANITIZE_BIN" "$RUN_DIR" || exit 1\n'
+            b'"$GIT_BIN" -C "$RUN_DIR" push origin HEAD:main\n',
             mode=0o755,
         )
         m_valid = os.path.join(tmp, "manifest_valid.json")
@@ -506,27 +704,27 @@ def run_selftest() -> int:
             f"enc={n7['counts']['ENC']}",
         ))
 
-        # NC-08: runner push-before-gate + double-gate-then-two-pushes + evil.sh + git push --force + || true
+        # NC-08: runner order/entrypoint/force-push bypasses
         bad_runners = {
             "push_before_gate": (
-                b'#!/bin/bash\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
                 b'git push origin HEAD:main\n"$SANITIZE_BIN" "$RUN_DIR"\n'
             ),
             "gate_gate_push_mutate_push": (
-                b'#!/bin/bash\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
                 b'"$SANITIZE_BIN" "$RUN_DIR"\n"$SANITIZE_BIN" "$RUN_DIR"\n'
                 b'git push origin HEAD:main\necho x > y\ngit push origin HEAD:main\n'
             ),
             "wrong_entrypoint": (
-                b'#!/bin/bash\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/evil.sh}"\n'
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/evil.sh}"\n'
                 b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
             ),
             "force_push": (
-                b'#!/bin/bash\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
                 b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\ngit push --force origin HEAD:main\n'
             ),
             "swallowed_gate": (
-                b'#!/bin/bash\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
                 b'"$SANITIZE_BIN" "$RUN_DIR" || true\ngit push origin HEAD:main\n'
             ),
         }
@@ -554,10 +752,79 @@ def run_selftest() -> int:
         n10 = verify_gate_manifest(m_valid, groot, runner_script=sym_r)
         checks.append(("NC-10 symlinked_runner_refused", not n10["ok"], f"errors={n10['errors']}"))
 
+        # NC-11: Swallowed gate bypasses (|| :, || echo, true || gate, standalone without set -e)
+        swallow_runners = {
+            "or_colon": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR" || :\ngit push origin HEAD:main\n'
+            ),
+            "or_echo": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR" || echo failed\ngit push origin HEAD:main\n'
+            ),
+            "true_or_gate": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'true || "$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+            ),
+            "no_set_e": (
+                b'#!/bin/bash\nset -uo pipefail\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+            ),
+        }
+        sw_blocked = 0
+        for sname, sbytes in swallow_runners.items():
+            sp = os.path.join(tmp, f"sw_{sname}.sh")
+            _write_file(sp, sbytes, mode=0o755)
+            if not verify_gate_manifest(m_valid, groot, runner_script=sp)["ok"]:
+                sw_blocked += 1
+        checks.append((
+            "NC-11 swallowed_or_colon_echo_trueor_nosete_blocked",
+            sw_blocked == len(swallow_runners),
+            f"blocked={sw_blocked}/{len(swallow_runners)}",
+        ))
+
+        # NC-12: SANITIZE_BIN reassignment after initial valid definition refused
+        reassign_r = os.path.join(tmp, "runner_reassign.sh")
+        _write_file(
+            reassign_r,
+            b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+            b'SANITIZE_BIN="$HERE/evil.sh"\n"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n',
+            mode=0o755,
+        )
+        n12 = verify_gate_manifest(m_valid, groot, runner_script=reassign_r)
+        checks.append(("NC-12 sanitize_bin_reassignment_refused", not n12["ok"], f"errors={n12['errors']}"))
+
+        # NC-13: Push-line parser bypasses (backslash continuation, echo; git push, two pushes same line)
+        parser_runners = {
+            "backslash_push": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\ngit \\\npush origin HEAD:main\n'
+            ),
+            "echo_semicolon_push": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\necho ok; git push origin HEAD:main\n'
+            ),
+            "two_pushes_same_line": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin main; echo leak >> x; git push origin main\n'
+            ),
+        }
+        p_blocked = 0
+        for pname, pbytes in parser_runners.items():
+            pp = os.path.join(tmp, f"parse_{pname}.sh")
+            _write_file(pp, pbytes, mode=0o755)
+            if not verify_gate_manifest(m_valid, groot, runner_script=pp)["ok"]:
+                p_blocked += 1
+        checks.append((
+            "NC-13 backslash_echo_and_sameline_push_bypasses_blocked",
+            p_blocked == len(parser_runners),
+            f"blocked={p_blocked}/{len(parser_runners)}",
+        ))
+
     passed = sum(1 for _, ok, _ in checks if ok)
     for name, ok, detail in checks:
         print(f"[{'PASS' if ok else 'FAIL'}] {name}: {detail}")
-    print(f"SELFTEST SUMMARY: {passed}/{len(checks)} PASS (2 positive + 10 negative controls)")
+    print(f"SELFTEST SUMMARY: {passed}/{len(checks)} PASS (2 positive + 13 negative controls)")
     return 0 if passed == len(checks) else 1
 
 
