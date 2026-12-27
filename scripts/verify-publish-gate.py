@@ -21,7 +21,7 @@ Zero third-party dependencies (Python 3 stdlib only). Fails closed on:
 Modes:
   --repo <dir>                  Scan a public skills-log tree (default: .)
   --verify-gate-manifest <file> Verify a SHA-256-pinned gate package under --gate-root
-  --selftest                    Run hermetic 2 positive + 23 negative controls
+  --selftest                    Run hermetic 2 positive + 24 negative controls
 """
 from __future__ import annotations
 
@@ -68,8 +68,10 @@ GIT_OPTS_WITH_ARG = frozenset({
 WRAPPER_CMDS = frozenset({"builtin", "command", "exec", "nohup", "time", "nice"})
 DYNAMIC_DISPATCH_CMDS = frozenset({"eval", "trap", "alias", "source", "."})
 SHELL_EXEC_CMDS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "eval"})
-REDIR_OP_ONLY_RE = re.compile(r"^(?:[0-9]*(?:>>|<<-?|<>|<&|>&|[<>])|&>>?)$")
-REDIR_ATTACHED_RE = re.compile(r"^(?:[0-9]*[<>]|&>).+")
+REDIR_OP_ONLY_RE = re.compile(
+    r"^(?:(?:[0-9]+|\{[A-Za-z_][A-Za-z0-9_]*\})?(?:<<<|<<-|<<|>>|>\||<>|<&|>&|[<>])|&>>?)$"
+)
+REDIR_ATTACHED_RE = re.compile(r"^(?:(?:[0-9]+|\{[A-Za-z_][A-Za-z0-9_]*\})?[<>]|&>).+")
 SELFTEST_BLOCK_START_RE = re.compile(r'^if\s+\[\s*"\$\{1:-\}"\s*=\s*"--selftest"\s*\];\s*then\b')
 
 KEY_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -749,23 +751,37 @@ def _strip_case_pattern(cmd: str) -> tuple[bool, str, str]:
     return False, cmd.strip(), ""
 
 
-def _unwrap_command_head(words: list[tuple[str, str]]) -> tuple[int, dict[str, bool]]:
+def _strip_redirection_words(words: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    cleaned: list[tuple[str, str]] = []
+    i = 0
+    n = len(words)
+    while i < n:
+        raw_w = words[i][0]
+        if REDIR_OP_ONLY_RE.match(raw_w):
+            i += 2
+            continue
+        if REDIR_ATTACHED_RE.match(raw_w):
+            i += 1
+            continue
+        cleaned.append(words[i])
+        i += 1
+    return cleaned
+
+
+def _unwrap_command_head(
+    words: list[tuple[str, str]],
+) -> tuple[list[tuple[str, str]], int, dict[str, bool]]:
     flags = {
         "git_config_env": False,
         "suspicious_env_s": False,
         "unknown_wrapper_flag": False,
     }
+    argv = _strip_redirection_words(words)
     i = 0
-    n = len(words)
+    n = len(argv)
     while i < n:
-        raw_w, unq_w = words[i]
+        raw_w, unq_w = argv[i]
         if raw_w in ("if", "elif", "!"):
-            i += 1
-            continue
-        if REDIR_OP_ONLY_RE.match(raw_w):
-            i += 2
-            continue
-        if REDIR_ATTACHED_RE.match(raw_w):
             i += 1
             continue
         m_asgn = ASSIGN_WORD_RE.match(raw_w)
@@ -776,8 +792,8 @@ def _unwrap_command_head(words: list[tuple[str, str]]) -> tuple[int, dict[str, b
             continue
         if unq_w == "command":
             i += 1
-            while i < n and words[i][1].startswith("-") and words[i][1] != "-":
-                fw = words[i][1]
+            while i < n and argv[i][1].startswith("-") and argv[i][1] != "-":
+                fw = argv[i][1]
                 if fw == "--":
                     i += 1
                     break
@@ -789,8 +805,8 @@ def _unwrap_command_head(words: list[tuple[str, str]]) -> tuple[int, dict[str, b
             continue
         if unq_w in ("builtin", "nohup"):
             i += 1
-            while i < n and words[i][1].startswith("-") and words[i][1] != "-":
-                if words[i][1] == "--":
+            while i < n and argv[i][1].startswith("-") and argv[i][1] != "-":
+                if argv[i][1] == "--":
                     i += 1
                     break
                 flags["unknown_wrapper_flag"] = True
@@ -798,8 +814,8 @@ def _unwrap_command_head(words: list[tuple[str, str]]) -> tuple[int, dict[str, b
             continue
         if unq_w == "exec":
             i += 1
-            while i < n and words[i][1].startswith("-") and words[i][1] != "-":
-                fw = words[i][1]
+            while i < n and argv[i][1].startswith("-") and argv[i][1] != "-":
+                fw = argv[i][1]
                 if fw == "--":
                     i += 1
                     break
@@ -817,8 +833,8 @@ def _unwrap_command_head(words: list[tuple[str, str]]) -> tuple[int, dict[str, b
             continue
         if unq_w == "time":
             i += 1
-            while i < n and words[i][1].startswith("-") and words[i][1] != "-":
-                fw = words[i][1]
+            while i < n and argv[i][1].startswith("-") and argv[i][1] != "-":
+                fw = argv[i][1]
                 if fw == "--":
                     i += 1
                     break
@@ -830,8 +846,8 @@ def _unwrap_command_head(words: list[tuple[str, str]]) -> tuple[int, dict[str, b
             continue
         if unq_w == "nice":
             i += 1
-            while i < n and words[i][1].startswith("-") and words[i][1] != "-":
-                fw = words[i][1]
+            while i < n and argv[i][1].startswith("-") and argv[i][1] != "-":
+                fw = argv[i][1]
                 if fw == "--":
                     i += 1
                     break
@@ -847,16 +863,19 @@ def _unwrap_command_head(words: list[tuple[str, str]]) -> tuple[int, dict[str, b
         if unq_w == "env":
             i += 1
             while i < n:
-                ew_raw, ew_unq = words[i]
+                ew_raw, ew_unq = argv[i]
                 if ew_unq == "--":
                     i += 1
                     break
-                if ew_unq == "-S" and i + 1 < n:
-                    s_val = words[i + 1][1]
-                    if re.search(r"(?:git|\$\{?GIT_BIN\}?)\b.*(?:\bpush\b|alias\.)|\b(?:eval|trap|alias|source)\b", s_val, re.I):
-                        flags["suspicious_env_s"] = True
-                    i += 2
-                    continue
+                if (
+                    ew_unq == "-S"
+                    or ew_unq.startswith("-S")
+                    or ew_unq == "--split-string"
+                    or ew_unq.startswith("--split-string=")
+                    or (ew_unq.startswith("-") and not ew_unq.startswith("--") and "S" in ew_unq[1:])
+                ):
+                    flags["suspicious_env_s"] = True
+                    break
                 if ew_unq in ("-u", "-C", "-P"):
                     i += 2
                     continue
@@ -875,7 +894,7 @@ def _unwrap_command_head(words: list[tuple[str, str]]) -> tuple[int, dict[str, b
                 break
             continue
         break
-    return i, flags
+    return argv, i, flags
 
 
 def _segment_has_dynamic_dispatch(cmd: str, _depth: int = 0) -> bool:
@@ -883,10 +902,10 @@ def _segment_has_dynamic_dispatch(cmd: str, _depth: int = 0) -> bool:
         return True
     words = _split_shell_words(cmd)
     if words:
-        i, flags = _unwrap_command_head(words)
+        argv, i, flags = _unwrap_command_head(words)
         if flags["git_config_env"] or flags["suspicious_env_s"] or flags["unknown_wrapper_flag"]:
             return True
-        if i < len(words) and words[i][1] in DYNAMIC_DISPATCH_CMDS:
+        if i < len(argv) and argv[i][1] in DYNAMIC_DISPATCH_CMDS:
             return True
     if _depth < 2:
         for body in _extract_cmdsubst_bodies(cmd):
@@ -900,29 +919,23 @@ def _segment_is_git_push(cmd: str, _depth: int = 0) -> bool:
     words = _split_shell_words(cmd)
     if not words:
         return False
-    i, flags = _unwrap_command_head(words)
+    argv, i, flags = _unwrap_command_head(words)
     if flags["git_config_env"] or flags["suspicious_env_s"]:
         return True
-    if i < len(words):
-        prog = words[i][1]
+    if i < len(argv):
+        prog = argv[i][1]
         base_prog = os.path.basename(prog)
         if prog in ("git", "$GIT_BIN", "${GIT_BIN}") or prog.endswith("/git"):
             j = i + 1
-            while j < len(words):
-                raw_w, w = words[j]
-                if REDIR_OP_ONLY_RE.match(raw_w):
-                    j += 2
-                    continue
-                if REDIR_ATTACHED_RE.match(raw_w):
-                    j += 1
-                    continue
+            while j < len(argv):
+                w = argv[j][1]
                 w_low = w.lower()
                 if w == "--":
                     j += 1
                     break
                 if w == "-c":
-                    if j + 1 < len(words):
-                        cfg = words[j + 1][1].lower()
+                    if j + 1 < len(argv):
+                        cfg = argv[j + 1][1].lower()
                         if "alias." in cfg or "push" in cfg:
                             return True
                     j += 2
@@ -945,7 +958,7 @@ def _segment_is_git_push(cmd: str, _depth: int = 0) -> bool:
                     return True
                 break
         elif base_prog in SHELL_EXEC_CMDS or base_prog == "trap":
-            joined = " ".join(unq_w for _, unq_w in words[i + 1 :])
+            joined = " ".join(unq_w for _, unq_w in argv[i + 1 :])
             if re.search(r"(?:git|\$\{?GIT_BIN\}?)\b.*(?:\bpush\b|alias\.)", joined, re.I):
                 return True
     if _depth < 2:
@@ -957,7 +970,7 @@ def _segment_is_git_push(cmd: str, _depth: int = 0) -> bool:
 
 
 def _segment_errexit_change(cmd: str) -> int:
-    words = _split_shell_words(cmd)
+    words = _strip_redirection_words(_split_shell_words(cmd))
     if not words or words[0][1] != "set":
         return 0
     state = 0
@@ -2089,10 +2102,60 @@ def run_selftest() -> int:
             f"blocked={wr_blocked}/{len(wrap_runners)}",
         ))
 
+        # NC-24: Interleaved redirections in wrappers, unconditional env -S, and separated here-string <<< blocked
+        r7_runners = {
+            "cmd_redir_p_git_push": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'command >/dev/null -p git push origin HEAD:evil\n'
+            ),
+            "cmd_redir_p_eval": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'command >/dev/null -p eval "git push origin HEAD:evil"\n'
+            ),
+            "exec_redir_a_git_push": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'exec >/dev/null -a x git push origin HEAD:evil\n'
+            ),
+            "env_S_unquoted_split": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'env -S git push origin HEAD:evil\n'
+            ),
+            "env_split_string_long": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'env --split-string="git push origin HEAD:evil"\n'
+            ),
+            "herestring_spaced_git_push": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'<<< x git push origin HEAD:evil\n'
+            ),
+            "git_c_interleaved_redir_alias": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'git -c >/dev/null alias.p=push p origin HEAD:evil\n'
+            ),
+        }
+        r7_blocked = 0
+        for rname, rbytes in r7_runners.items():
+            rp = os.path.join(tmp, f"r7_{rname}.sh")
+            _write_file(rp, rbytes, mode=0o755)
+            if not verify_gate_manifest(m_valid, groot, runner_script=rp)["ok"]:
+                r7_blocked += 1
+        checks.append((
+            "NC-24 interleaved_redir_env_S_and_herestring_all_blocked",
+            r7_blocked == len(r7_runners),
+            f"blocked={r7_blocked}/{len(r7_runners)}",
+        ))
+
     passed = sum(1 for _, ok, _ in checks if ok)
     for name, ok, detail in checks:
         print(f"[{'PASS' if ok else 'FAIL'}] {name}: {detail}")
-    print(f"SELFTEST SUMMARY: {passed}/{len(checks)} PASS (2 positive + 23 negative controls)")
+    print(f"SELFTEST SUMMARY: {passed}/{len(checks)} PASS (2 positive + 24 negative controls)")
     return 0 if passed == len(checks) else 1
 
 
