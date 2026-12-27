@@ -282,13 +282,13 @@ def _join_backslash_continuations(
     logical: list[tuple[int, str]] = []
     buf = ""
     start_ln = 0
-    frames: list[list[Any]] = [[False, False, 0]]
+    frames: list[list[Any]] = [["root", False, False, 0, False]]
     for lineno, raw_ln in enumerate(lines, 1):
         if skip_rng is not None and skip_rng[0] <= lineno <= skip_rng[1]:
             if buf:
                 logical.append((start_ln, buf))
                 buf = ""
-                frames = [[False, False, 0]]
+                frames = [["root", False, False, 0, False]]
             continue
         ln = raw_ln.rstrip("\r")
         if not buf:
@@ -298,10 +298,10 @@ def _join_backslash_continuations(
         n = len(ln)
         while i < n:
             ch = ln[i]
-            in_sq, in_dq, _ = frames[-1]
+            kind, in_sq, in_dq, _, no_sq = frames[-1]
             if in_sq:
                 if ch == "'":
-                    frames[-1][0] = False
+                    frames[-1][1] = False
                 i += 1
                 continue
             if esc:
@@ -313,36 +313,52 @@ def _join_backslash_continuations(
                 i += 1
                 continue
             if ch == "$" and i + 1 < n and ln[i + 1] == "(":
-                frames.append([False, False, 1])
+                frames.append(["paren", False, False, 1, False])
+                i += 2
+                continue
+            if ch == "$" and i + 1 < n and ln[i + 1] == "{":
+                frames.append(["brace", False, False, 1, in_dq])
+                i += 2
+                continue
+            if not in_dq and ch in ("<", ">") and i + 1 < n and ln[i + 1] == "(":
+                frames.append(["paren", False, False, 1, False])
                 i += 2
                 continue
             if in_dq:
                 if ch == '"':
-                    frames[-1][1] = False
+                    frames[-1][2] = False
                 i += 1
                 continue
-            if ch == "'":
-                frames[-1][0] = True
-                i += 1
-                continue
-            if ch == '"':
+            if ch == "'" and not no_sq:
                 frames[-1][1] = True
                 i += 1
                 continue
+            if ch == '"':
+                frames[-1][2] = True
+                i += 1
+                continue
             if len(frames) > 1:
-                if ch == "(":
-                    frames[-1][2] += 1
-                elif ch == ")":
-                    frames[-1][2] -= 1
-                    if frames[-1][2] == 0:
-                        frames.pop()
+                if kind == "brace":
+                    if ch == "{":
+                        frames[-1][3] += 1
+                    elif ch == "}":
+                        frames[-1][3] -= 1
+                        if frames[-1][3] == 0:
+                            frames.pop()
+                else:
+                    if ch == "(":
+                        frames[-1][3] += 1
+                    elif ch == ")":
+                        frames[-1][3] -= 1
+                        if frames[-1][3] == 0:
+                            frames.pop()
                 i += 1
                 continue
             if ch == "#" and (i == 0 or ln[i - 1].isspace() or ln[i - 1] in ";|&()"):
                 break
             i += 1
 
-        in_sq, in_dq, _ = frames[-1]
+        _, in_sq, in_dq, _, _ = frames[-1]
         if esc:
             buf += ln[:-1] + ("" if in_dq else " ")
         elif in_sq or in_dq or len(frames) > 1:
@@ -359,7 +375,7 @@ def _join_backslash_continuations(
 def _split_shell_segments(logical_lines: list[tuple[int, str]]) -> list[dict[str, Any]]:
     segments: list[dict[str, Any]] = []
     for lineno, line in logical_lines:
-        frames: list[list[Any]] = [[False, False, 0]]
+        frames: list[list[Any]] = [["root", False, False, 0, False]]
         esc = False
         cur: list[str] = []
         op_before = "NL"
@@ -367,11 +383,11 @@ def _split_shell_segments(logical_lines: list[tuple[int, str]]) -> list[dict[str
         n = len(line)
         while i < n:
             ch = line[i]
-            in_sq, in_dq, _ = frames[-1]
+            kind, in_sq, in_dq, _, no_sq = frames[-1]
             if in_sq:
                 cur.append(ch)
                 if ch == "'":
-                    frames[-1][0] = False
+                    frames[-1][1] = False
                 i += 1
                 continue
             if esc:
@@ -385,33 +401,51 @@ def _split_shell_segments(logical_lines: list[tuple[int, str]]) -> list[dict[str
                 i += 1
                 continue
             if ch == "$" and i + 1 < n and line[i + 1] == "(":
-                frames.append([False, False, 1])
+                frames.append(["paren", False, False, 1, False])
                 cur.append("$(")
+                i += 2
+                continue
+            if ch == "$" and i + 1 < n and line[i + 1] == "{":
+                frames.append(["brace", False, False, 1, in_dq])
+                cur.append("${")
+                i += 2
+                continue
+            if not in_dq and ch in ("<", ">") and i + 1 < n and line[i + 1] == "(":
+                frames.append(["paren", False, False, 1, False])
+                cur.append(line[i : i + 2])
                 i += 2
                 continue
             if in_dq:
                 cur.append(ch)
                 if ch == '"':
-                    frames[-1][1] = False
+                    frames[-1][2] = False
                 i += 1
                 continue
-            if ch == "'":
-                frames[-1][0] = True
-                cur.append(ch)
-                i += 1
-                continue
-            if ch == '"':
+            if ch == "'" and not no_sq:
                 frames[-1][1] = True
                 cur.append(ch)
                 i += 1
                 continue
+            if ch == '"':
+                frames[-1][2] = True
+                cur.append(ch)
+                i += 1
+                continue
             if len(frames) > 1:
-                if ch == "(":
-                    frames[-1][2] += 1
-                elif ch == ")":
-                    frames[-1][2] -= 1
-                    if frames[-1][2] == 0:
-                        frames.pop()
+                if kind == "brace":
+                    if ch == "{":
+                        frames[-1][3] += 1
+                    elif ch == "}":
+                        frames[-1][3] -= 1
+                        if frames[-1][3] == 0:
+                            frames.pop()
+                else:
+                    if ch == "(":
+                        frames[-1][3] += 1
+                    elif ch == ")":
+                        frames[-1][3] -= 1
+                        if frames[-1][3] == 0:
+                            frames.pop()
                 cur.append(ch)
                 i += 1
                 continue
@@ -466,18 +500,18 @@ def _split_shell_words(cmd: str) -> list[tuple[str, str]]:
     words: list[tuple[str, str]] = []
     raw_cur: list[str] = []
     unq_cur: list[str] = []
-    frames: list[list[Any]] = [[False, False, 0]]
+    frames: list[list[Any]] = [["root", False, False, 0, False]]
     esc = False
     expect_redir_target = False
     i = 0
     n = len(cmd)
     while i < n:
         ch = cmd[i]
-        in_sq, in_dq, _ = frames[-1]
+        kind, in_sq, in_dq, _, no_sq = frames[-1]
         if in_sq:
             raw_cur.append(ch)
             if ch == "'":
-                frames[-1][0] = False
+                frames[-1][1] = False
             else:
                 unq_cur.append(ch)
             i += 1
@@ -494,15 +528,27 @@ def _split_shell_words(cmd: str) -> list[tuple[str, str]]:
             i += 1
             continue
         if ch == "$" and i + 1 < n and cmd[i + 1] == "(":
-            frames.append([False, False, 1])
+            frames.append(["paren", False, False, 1, False])
             raw_cur.append("$(")
             unq_cur.append("$(")
+            i += 2
+            continue
+        if ch == "$" and i + 1 < n and cmd[i + 1] == "{":
+            frames.append(["brace", False, False, 1, in_dq])
+            raw_cur.append("${")
+            unq_cur.append("${")
+            i += 2
+            continue
+        if not in_dq and ch in ("<", ">") and i + 1 < n and cmd[i + 1] == "(":
+            frames.append(["paren", False, False, 1, False])
+            raw_cur.append(cmd[i : i + 2])
+            unq_cur.append(cmd[i : i + 2])
             i += 2
             continue
         if in_dq:
             raw_cur.append(ch)
             if ch == '"':
-                frames[-1][1] = False
+                frames[-1][2] = False
             else:
                 unq_cur.append(ch)
             i += 1
@@ -528,27 +574,35 @@ def _split_shell_words(cmd: str) -> list[tuple[str, str]]:
             i = j
             continue
         if ch == "$" and i + 1 < n and cmd[i + 1] == '"':
-            frames[-1][1] = True
+            frames[-1][2] = True
             raw_cur.append('$"')
             i += 2
             continue
-        if ch == "'":
-            frames[-1][0] = True
+        if ch == "'" and not no_sq:
+            frames[-1][1] = True
             raw_cur.append(ch)
             i += 1
             continue
         if ch == '"':
-            frames[-1][1] = True
+            frames[-1][2] = True
             raw_cur.append(ch)
             i += 1
             continue
         if len(frames) > 1:
-            if ch == "(":
-                frames[-1][2] += 1
-            elif ch == ")":
-                frames[-1][2] -= 1
-                if frames[-1][2] == 0:
-                    frames.pop()
+            if kind == "brace":
+                if ch == "{":
+                    frames[-1][3] += 1
+                elif ch == "}":
+                    frames[-1][3] -= 1
+                    if frames[-1][3] == 0:
+                        frames.pop()
+            else:
+                if ch == "(":
+                    frames[-1][3] += 1
+                elif ch == ")":
+                    frames[-1][3] -= 1
+                    if frames[-1][3] == 0:
+                        frames.pop()
             raw_cur.append(ch)
             unq_cur.append(ch)
             i += 1
@@ -628,15 +682,15 @@ def _extract_cmdsubst_bodies(cmd: str) -> list[str]:
             (ch == "$" and i + 1 < n and cmd[i + 1] == "(")
             or (not in_dq and ch in ("<", ">") and i + 1 < n and cmd[i + 1] == "(")
         ):
-            frames: list[list[Any]] = [[False, False, 1]]
+            frames: list[list[Any]] = [["paren", False, False, 1, False]]
             s_esc = False
             j = i + 2
             while j < n and frames:
                 c = cmd[j]
-                fsq, fdq, _ = frames[-1]
+                fkind, fsq, fdq, _, fno_sq = frames[-1]
                 if fsq:
                     if c == "'":
-                        frames[-1][0] = False
+                        frames[-1][1] = False
                     j += 1
                     continue
                 if s_esc:
@@ -648,24 +702,40 @@ def _extract_cmdsubst_bodies(cmd: str) -> list[str]:
                     j += 1
                     continue
                 if c == "$" and j + 1 < n and cmd[j + 1] == "(":
-                    frames.append([False, False, 1])
+                    frames.append(["paren", False, False, 1, False])
+                    j += 2
+                    continue
+                if c == "$" and j + 1 < n and cmd[j + 1] == "{":
+                    frames.append(["brace", False, False, 1, fdq])
+                    j += 2
+                    continue
+                if not fdq and c in ("<", ">") and j + 1 < n and cmd[j + 1] == "(":
+                    frames.append(["paren", False, False, 1, False])
                     j += 2
                     continue
                 if fdq:
                     if c == '"':
-                        frames[-1][1] = False
+                        frames[-1][2] = False
                     j += 1
                     continue
-                if c == "'":
-                    frames[-1][0] = True
-                elif c == '"':
+                if c == "'" and not fno_sq:
                     frames[-1][1] = True
-                elif c == "(":
-                    frames[-1][2] += 1
-                elif c == ")":
-                    frames[-1][2] -= 1
-                    if frames[-1][2] == 0:
-                        frames.pop()
+                elif c == '"':
+                    frames[-1][2] = True
+                elif fkind == "brace":
+                    if c == "{":
+                        frames[-1][3] += 1
+                    elif c == "}":
+                        frames[-1][3] -= 1
+                        if frames[-1][3] == 0:
+                            frames.pop()
+                else:
+                    if c == "(":
+                        frames[-1][3] += 1
+                    elif c == ")":
+                        frames[-1][3] -= 1
+                        if frames[-1][3] == 0:
+                            frames.pop()
                 j += 1
             if not frames:
                 bodies.append(cmd[i + 2 : j - 1])
@@ -768,7 +838,7 @@ def _expand_segments(raw_segments: list[dict[str, Any]]) -> list[dict[str, Any]]
 
 
 def _strip_case_pattern(cmd: str) -> tuple[bool, str, str]:
-    frames: list[list[Any]] = [[False, False, 0]]
+    frames: list[list[Any]] = [["root", False, False, 0, False]]
     in_bt = False
     esc = False
     i = 0
@@ -777,10 +847,10 @@ def _strip_case_pattern(cmd: str) -> tuple[bool, str, str]:
         i = 1
     while i < n:
         ch = cmd[i]
-        in_sq, in_dq, _ = frames[-1]
+        kind, in_sq, in_dq, _, no_sq = frames[-1]
         if in_sq:
             if ch == "'":
-                frames[-1][0] = False
+                frames[-1][1] = False
             i += 1
             continue
         if esc:
@@ -801,29 +871,41 @@ def _strip_case_pattern(cmd: str) -> tuple[bool, str, str]:
             i += 1
             continue
         if ch == "$" and i + 1 < n and cmd[i + 1] == "(":
-            frames.append([False, False, 1])
+            frames.append(["paren", False, False, 1, False])
+            i += 2
+            continue
+        if ch == "$" and i + 1 < n and cmd[i + 1] == "{":
+            frames.append(["brace", False, False, 1, in_dq])
             i += 2
             continue
         if in_dq:
             if ch == '"':
-                frames[-1][1] = False
+                frames[-1][2] = False
             i += 1
             continue
-        if ch == "'":
-            frames[-1][0] = True
-            i += 1
-            continue
-        if ch == '"':
+        if ch == "'" and not no_sq:
             frames[-1][1] = True
             i += 1
             continue
+        if ch == '"':
+            frames[-1][2] = True
+            i += 1
+            continue
         if len(frames) > 1:
-            if ch == "(":
-                frames[-1][2] += 1
-            elif ch == ")":
-                frames[-1][2] -= 1
-                if frames[-1][2] == 0:
-                    frames.pop()
+            if kind == "brace":
+                if ch == "{":
+                    frames[-1][3] += 1
+                elif ch == "}":
+                    frames[-1][3] -= 1
+                    if frames[-1][3] == 0:
+                        frames.pop()
+            else:
+                if ch == "(":
+                    frames[-1][3] += 1
+                elif ch == ")":
+                    frames[-1][3] -= 1
+                    if frames[-1][3] == 0:
+                        frames.pop()
             i += 1
             continue
         if ch == ")":
@@ -982,16 +1064,16 @@ def _unwrap_command_head(
 
 
 def _has_unquoted_ansi_or_locale_quote(cmd: str) -> bool:
-    frames: list[list[Any]] = [[False, False, 0]]
+    frames: list[list[Any]] = [["root", False, False, 0, False]]
     esc = False
     i = 0
     n = len(cmd)
     while i < n:
         ch = cmd[i]
-        in_sq, in_dq, _ = frames[-1]
+        kind, in_sq, in_dq, _, no_sq = frames[-1]
         if in_sq:
             if ch == "'":
-                frames[-1][0] = False
+                frames[-1][1] = False
             i += 1
             continue
         if esc:
@@ -1003,38 +1085,55 @@ def _has_unquoted_ansi_or_locale_quote(cmd: str) -> bool:
             i += 1
             continue
         if ch == "$" and i + 1 < n and cmd[i + 1] == "(":
-            frames.append([False, False, 1])
+            frames.append(["paren", False, False, 1, False])
+            i += 2
+            continue
+        if ch == "$" and i + 1 < n and cmd[i + 1] == "{":
+            frames.append(["brace", False, False, 1, in_dq])
             i += 2
             continue
         if in_dq:
             if ch == '"':
-                frames[-1][1] = False
+                frames[-1][2] = False
             i += 1
             continue
         if ch == "$" and i + 1 < n and cmd[i + 1] in ("'", '"'):
             return True
-        if ch == "'":
-            frames[-1][0] = True
-        elif ch == '"':
+        if ch == "'" and not no_sq:
             frames[-1][1] = True
+        elif ch == '"':
+            frames[-1][2] = True
         elif len(frames) > 1:
-            if ch == "(":
-                frames[-1][2] += 1
-            elif ch == ")":
-                frames[-1][2] -= 1
-                if frames[-1][2] == 0:
-                    frames.pop()
+            if kind == "brace":
+                if ch == "{":
+                    frames[-1][3] += 1
+                elif ch == "}":
+                    frames[-1][3] -= 1
+                    if frames[-1][3] == 0:
+                        frames.pop()
+            else:
+                if ch == "(":
+                    frames[-1][3] += 1
+                elif ch == ")":
+                    frames[-1][3] -= 1
+                    if frames[-1][3] == 0:
+                        frames.pop()
         i += 1
     return False
 
 
+TRUSTED_BIN_PREFIX_RE = (
+    r"(?:|\$HOME/\.local/bin/|\$\{HOME\}/\.local/bin/|/opt/homebrew/bin/|/usr/local/bin/|/usr/bin/|/bin/)"
+)
+
+
 def _is_allowed_bin_var_rhs(var_name: str, unq_rhs: str) -> bool:
     exp = ALLOWED_BIN_VAR_TARGETS.get(var_name)
-    if not exp:
+    if not exp or ".." in unq_rhs:
         return False
     if unq_rhs in (f"${var_name}", f"${{{var_name}}}"):
         return True
-    safe_path = rf"(?:(?:\$(?:HOME|HERE)|\$\{{(?:HOME|HERE)\}})/)?(?:[A-Za-z0-9._/@+-]+/)*{re.escape(exp)}"
+    safe_path = rf"{TRUSTED_BIN_PREFIX_RE}{re.escape(exp)}"
     if re.fullmatch(safe_path, unq_rhs):
         return True
     env_name = f"SKILLS_LOG_{var_name}"
@@ -1098,6 +1197,8 @@ def _segment_has_dynamic_dispatch(cmd: str, _depth: int = 0) -> bool:
         if _depth >= 2:
             return True
         for body in bodies:
+            if re.search(r"(?:^|[\s;|&({])case\b", body):
+                return True
             for sub_seg in _split_shell_segments([(0, body)]):
                 if _segment_has_dynamic_dispatch(sub_seg["text"], _depth + 1):
                     return True
@@ -1121,6 +1222,10 @@ def _segment_is_git_push(cmd: str, _depth: int = 0) -> bool:
                 w_low = w.lower()
                 if w == "--":
                     j += 1
+                    if j < len(argv):
+                        nw = argv[j][1]
+                        if nw == "push" or "$" in nw or "`" in nw:
+                            return True
                     break
                 if w == "-c":
                     if j + 1 < len(argv):
@@ -2593,6 +2698,16 @@ def run_selftest() -> int:
                 b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
                 b'"$AGY_BIN" -c "git push origin HEAD:evil"\n'
             ),
+            "untrusted_tmp_bin_path": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'AGY_BIN=/tmp/evil/agy\n"$AGY_BIN" -p "$PROMPT"\n'
+            ),
+            "traversal_home_bin_path": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'AGY_BIN="$HOME/../../tmp/evil/agy"\n"$AGY_BIN" -p "$PROMPT"\n'
+            ),
         }
         r11_bin_blocked = 0
         for rname, rbytes in r11_bin_runners.items():
@@ -2606,10 +2721,45 @@ def run_selftest() -> int:
             f"blocked={r11_bin_blocked}/{len(r11_bin_runners)}",
         ))
 
+        # NC-31: ${...} containing ')' inside $(...), case inside $(...), and git -- push fail closed
+        r12_brace_runners = {
+            "brace_rparen_in_cmdsubst": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'echo $(echo ${x:-)}; git push origin HEAD:evil)\n'
+            ),
+            "dq_brace_rparen_in_cmdsubst_eval": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'echo $(echo "${x:-)}"; eval "git push origin HEAD:evil")\n'
+            ),
+            "case_in_cmdsubst": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'echo $(case x in a) git push origin HEAD:evil ;; esac)\n'
+            ),
+            "git_double_dash_push": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'git -- push origin HEAD:evil\n'
+            ),
+        }
+        r12_brace_blocked = 0
+        for rname, rbytes in r12_brace_runners.items():
+            rp = os.path.join(tmp, f"r12_{rname}.sh")
+            _write_file(rp, rbytes, mode=0o755)
+            if not verify_gate_manifest(m_valid, groot, runner_script=rp)["ok"]:
+                r12_brace_blocked += 1
+        checks.append((
+            "NC-31 brace_and_case_in_cmdsubst_and_git_dd_fail_closed",
+            r12_brace_blocked == len(r12_brace_runners),
+            f"blocked={r12_brace_blocked}/{len(r12_brace_runners)}",
+        ))
+
     passed = sum(1 for _, ok, _ in checks if ok)
     for name, ok, detail in checks:
         print(f"[{'PASS' if ok else 'FAIL'}] {name}: {detail}")
-    print(f"SELFTEST SUMMARY: {passed}/{len(checks)} PASS (2 positive + 30 negative controls)")
+    print(f"SELFTEST SUMMARY: {passed}/{len(checks)} PASS (2 positive + 31 negative controls)")
     return 0 if passed == len(checks) else 1
 
 
