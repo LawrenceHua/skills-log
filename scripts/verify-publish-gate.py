@@ -21,7 +21,7 @@ Zero third-party dependencies (Python 3 stdlib only). Fails closed on:
 Modes:
   --repo <dir>                  Scan a public skills-log tree (default: .)
   --verify-gate-manifest <file> Verify a SHA-256-pinned gate package under --gate-root
-  --selftest                    Run hermetic 2 positive + 24 negative controls
+  --selftest                    Run hermetic 2 positive + 25 negative controls
 """
 from __future__ import annotations
 
@@ -512,6 +512,29 @@ def _split_shell_words(cmd: str) -> list[tuple[str, str]]:
                 unq_cur = []
             i += 1
             continue
+        redir_op = None
+        if cmd[i : i + 3] in ("<<<", "<<-", "&>>"):
+            redir_op = cmd[i : i + 3]
+        elif cmd[i : i + 2] in ("<<", ">>", ">&", "<&", "&>", "<>", ">|"):
+            redir_op = cmd[i : i + 2]
+        elif ch in ("<", ">"):
+            redir_op = ch
+        if redir_op is not None:
+            raw_prefix = "".join(raw_cur)
+            if (
+                raw_prefix
+                and not redir_op.startswith("&")
+                and re.match(r"^(?:[0-9]+|\{[A-Za-z_][A-Za-z0-9_]*\})$", raw_prefix)
+            ):
+                words.append((raw_prefix + redir_op, "".join(unq_cur) + redir_op))
+            else:
+                if raw_cur:
+                    words.append((raw_prefix, "".join(unq_cur)))
+                words.append((redir_op, redir_op))
+            raw_cur = []
+            unq_cur = []
+            i += len(redir_op)
+            continue
         raw_cur.append(ch)
         unq_cur.append(ch)
         i += 1
@@ -790,6 +813,7 @@ def _unwrap_command_head(
                 flags["git_config_env"] = True
             i += 1
             continue
+        base_w = os.path.basename(unq_w)
         if unq_w == "command":
             i += 1
             while i < n and argv[i][1].startswith("-") and argv[i][1] != "-":
@@ -803,7 +827,7 @@ def _unwrap_command_head(
                 flags["unknown_wrapper_flag"] = True
                 break
             continue
-        if unq_w in ("builtin", "nohup"):
+        if unq_w == "builtin" or base_w == "nohup":
             i += 1
             while i < n and argv[i][1].startswith("-") and argv[i][1] != "-":
                 if argv[i][1] == "--":
@@ -831,7 +855,7 @@ def _unwrap_command_head(
                 flags["unknown_wrapper_flag"] = True
                 break
             continue
-        if unq_w == "time":
+        if base_w == "time":
             i += 1
             while i < n and argv[i][1].startswith("-") and argv[i][1] != "-":
                 fw = argv[i][1]
@@ -844,7 +868,7 @@ def _unwrap_command_head(
                 flags["unknown_wrapper_flag"] = True
                 break
             continue
-        if unq_w == "nice":
+        if base_w == "nice":
             i += 1
             while i < n and argv[i][1].startswith("-") and argv[i][1] != "-":
                 fw = argv[i][1]
@@ -860,7 +884,7 @@ def _unwrap_command_head(
                 flags["unknown_wrapper_flag"] = True
                 break
             continue
-        if unq_w == "env":
+        if base_w == "env":
             i += 1
             while i < n:
                 ew_raw, ew_unq = argv[i]
@@ -2152,10 +2176,60 @@ def run_selftest() -> int:
             f"blocked={r7_blocked}/{len(r7_runners)}",
         ))
 
+        # NC-25: Glued redirections after commands and path-qualified external wrappers ALL blocked
+        r8_runners = {
+            "glued_git_redir": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'git>/dev/null push origin HEAD:evil\n'
+            ),
+            "glued_command_redir": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'command>/dev/null -p git push origin HEAD:evil\n'
+            ),
+            "glued_push_redir": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'git push>/dev/null origin HEAD:evil\n'
+            ),
+            "path_env_S": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'/usr/bin/env -S "git push origin HEAD:evil"\n'
+            ),
+            "path_nice_git_push": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'/usr/bin/nice -n 5 git push origin HEAD:evil\n'
+            ),
+            "path_nohup_git_push": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'/usr/bin/nohup git push origin HEAD:evil\n'
+            ),
+            "path_time_git_push": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'/usr/bin/time -p git push origin HEAD:evil\n'
+            ),
+        }
+        r8_blocked = 0
+        for rname, rbytes in r8_runners.items():
+            rp = os.path.join(tmp, f"r8_{rname}.sh")
+            _write_file(rp, rbytes, mode=0o755)
+            if not verify_gate_manifest(m_valid, groot, runner_script=rp)["ok"]:
+                r8_blocked += 1
+        checks.append((
+            "NC-25 glued_redirections_and_path_wrappers_all_blocked",
+            r8_blocked == len(r8_runners),
+            f"blocked={r8_blocked}/{len(r8_runners)}",
+        ))
+
     passed = sum(1 for _, ok, _ in checks if ok)
     for name, ok, detail in checks:
         print(f"[{'PASS' if ok else 'FAIL'}] {name}: {detail}")
-    print(f"SELFTEST SUMMARY: {passed}/{len(checks)} PASS (2 positive + 24 negative controls)")
+    print(f"SELFTEST SUMMARY: {passed}/{len(checks)} PASS (2 positive + 25 negative controls)")
     return 0 if passed == len(checks) else 1
 
 
