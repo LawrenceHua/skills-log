@@ -21,7 +21,7 @@ Zero third-party dependencies (Python 3 stdlib only). Fails closed on:
 Modes:
   --repo <dir>                  Scan a public skills-log tree (default: .)
   --verify-gate-manifest <file> Verify a SHA-256-pinned gate package under --gate-root
-  --selftest                    Run hermetic 2 positive + 26 negative controls
+  --selftest                    Run hermetic 2 positive + 28 negative controls
 """
 from __future__ import annotations
 
@@ -68,6 +68,15 @@ GIT_OPTS_WITH_ARG = frozenset({
 WRAPPER_CMDS = frozenset({"builtin", "command", "exec", "nohup", "time", "nice"})
 DYNAMIC_DISPATCH_CMDS = frozenset({"eval", "trap", "alias", "source", "."})
 SHELL_EXEC_CMDS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "eval"})
+ALLOWED_VAR_CMD_HEADS = frozenset({
+    "$GIT_BIN", "${GIT_BIN}",
+    "$SANITIZE_BIN", "${SANITIZE_BIN}",
+    "$AGY_BIN", "${AGY_BIN}",
+    "$OLLAMA_BIN", "${OLLAMA_BIN}",
+    "$REAL_CLAUDE_BIN", "${REAL_CLAUDE_BIN}",
+    "$CODEX_BIN", "${CODEX_BIN}",
+})
+CURATOR_VAR_NAMES = frozenset({"AGY_BIN", "OLLAMA_BIN", "REAL_CLAUDE_BIN", "CODEX_BIN"})
 REDIR_OP_ONLY_RE = re.compile(
     r"^(?:(?:[0-9]+|\{[A-Za-z_][A-Za-z0-9_]*\})?(?:<<<|<<-|<<|>>|>\||<>|<&|>&|[<>])|&>>?)$"
 )
@@ -484,6 +493,31 @@ def _split_shell_words(cmd: str) -> list[tuple[str, str]]:
             else:
                 unq_cur.append(ch)
             i += 1
+            continue
+        if ch == "$" and i + 1 < n and cmd[i + 1] == "'":
+            raw_cur.append("$'")
+            j = i + 2
+            a_esc = False
+            while j < n:
+                ac = cmd[j]
+                raw_cur.append(ac)
+                if a_esc:
+                    unq_cur.append(ac)
+                    a_esc = False
+                elif ac == "\\":
+                    a_esc = True
+                elif ac == "'":
+                    j += 1
+                    break
+                else:
+                    unq_cur.append(ac)
+                j += 1
+            i = j
+            continue
+        if ch == "$" and i + 1 < n and cmd[i + 1] == '"':
+            frames[-1][1] = True
+            raw_cur.append('$"')
+            i += 2
             continue
         if ch == "'":
             frames[-1][0] = True
@@ -927,16 +961,75 @@ def _unwrap_command_head(
     return argv, i, flags
 
 
+def _has_unquoted_ansi_or_locale_quote(cmd: str) -> bool:
+    frames: list[list[Any]] = [[False, False, 0]]
+    esc = False
+    i = 0
+    n = len(cmd)
+    while i < n:
+        ch = cmd[i]
+        in_sq, in_dq, _ = frames[-1]
+        if in_sq:
+            if ch == "'":
+                frames[-1][0] = False
+            i += 1
+            continue
+        if esc:
+            esc = False
+            i += 1
+            continue
+        if ch == "\\":
+            esc = True
+            i += 1
+            continue
+        if ch == "$" and i + 1 < n and cmd[i + 1] == "(":
+            frames.append([False, False, 1])
+            i += 2
+            continue
+        if in_dq:
+            if ch == '"':
+                frames[-1][1] = False
+            i += 1
+            continue
+        if ch == "$" and i + 1 < n and cmd[i + 1] in ("'", '"'):
+            return True
+        if ch == "'":
+            frames[-1][0] = True
+        elif ch == '"':
+            frames[-1][1] = True
+        elif len(frames) > 1:
+            if ch == "(":
+                frames[-1][2] += 1
+            elif ch == ")":
+                frames[-1][2] -= 1
+                if frames[-1][2] == 0:
+                    frames.pop()
+        i += 1
+    return False
+
+
 def _segment_has_dynamic_dispatch(cmd: str, _depth: int = 0) -> bool:
-    if GIT_CONFIG_ENV_RE.search(cmd):
+    if GIT_CONFIG_ENV_RE.search(cmd) or _has_unquoted_ansi_or_locale_quote(cmd):
         return True
     words = _split_shell_words(cmd)
     if words:
+        for raw_w, unq_w in words:
+            m_cv = ASSIGN_WORD_RE.match(raw_w)
+            if m_cv and m_cv.group(1) in CURATOR_VAR_NAMES:
+                rhs = unq_w.split("=", 1)[1]
+                if re.search(r"(?:^|[/\s])(?:git|eval|trap|alias|env|exec|sh|bash|zsh)\b", rhs):
+                    return True
         argv, i, flags = _unwrap_command_head(words)
         if flags["git_config_env"] or flags["suspicious_env_s"] or flags["unknown_wrapper_flag"]:
             return True
-        if i < len(argv) and argv[i][1] in DYNAMIC_DISPATCH_CMDS:
-            return True
+        if i < len(argv):
+            head = argv[i][1]
+            if head in DYNAMIC_DISPATCH_CMDS:
+                return True
+            if "$(" in head or "`" in head:
+                return True
+            if "$" in head and head not in ALLOWED_VAR_CMD_HEADS:
+                return True
     if _depth < 2:
         for body in _extract_cmdsubst_bodies(cmd):
             for sub_seg in _split_shell_segments([(0, body)]):
@@ -965,8 +1058,9 @@ def _segment_is_git_push(cmd: str, _depth: int = 0) -> bool:
                     break
                 if w == "-c":
                     if j + 1 < len(argv):
-                        cfg = argv[j + 1][1].lower()
-                        if "alias." in cfg or "push" in cfg:
+                        cfg = argv[j + 1][1]
+                        cfg_low = cfg.lower()
+                        if "alias." in cfg_low or "push" in cfg_low or "$" in cfg or "`" in cfg:
                             return True
                     j += 2
                     continue
@@ -984,12 +1078,15 @@ def _segment_is_git_push(cmd: str, _depth: int = 0) -> bool:
                 if w.startswith("-"):
                     j += 1
                     continue
-                if w == "push":
+                if w == "push" or "$" in w or "`" in w:
                     return True
                 break
         elif base_prog in SHELL_EXEC_CMDS or base_prog == "trap":
             joined = " ".join(unq_w for _, unq_w in argv[i + 1 :])
             if re.search(r"(?:git|\$\{?GIT_BIN\}?)\b.*(?:\bpush\b|alias\.)", joined, re.I):
+                return True
+        elif prog in ALLOWED_VAR_CMD_HEADS and prog not in ("$SANITIZE_BIN", "${SANITIZE_BIN}"):
+            if any(unq_w == "push" for _, unq_w in argv[i + 1 :]):
                 return True
     if _depth < 2:
         for body in _extract_cmdsubst_bodies(cmd):
@@ -2272,10 +2369,85 @@ def run_selftest() -> int:
             f"blocked={r9_blocked}/{len(r9_runners)}",
         ))
 
+        # NC-27: Dynamic command heads ($(...), $var, dynamic git subcommand) ALL fail closed
+        r10_dyn_runners = {
+            "cmdsubst_git_head": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'$(printf git) push origin HEAD:evil\n'
+            ),
+            "var_git_head": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'x=git\n$x push origin HEAD:evil\n'
+            ),
+            "var_eval_head": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'x=eval\n$x "git push origin HEAD:evil"\n'
+            ),
+            "dynamic_git_subcmd": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'sub=push\ngit "$sub" origin HEAD:evil\n'
+            ),
+            "spoofed_agy_bin": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'AGY_BIN=git\n"$AGY_BIN" push origin HEAD:evil\n'
+            ),
+        }
+        r10_dyn_blocked = 0
+        for rname, rbytes in r10_dyn_runners.items():
+            rp = os.path.join(tmp, f"r10d_{rname}.sh")
+            _write_file(rp, rbytes, mode=0o755)
+            if not verify_gate_manifest(m_valid, groot, runner_script=rp)["ok"]:
+                r10_dyn_blocked += 1
+        checks.append((
+            "NC-27 dynamic_command_heads_and_subcommands_fail_closed",
+            r10_dyn_blocked == len(r10_dyn_runners),
+            f"blocked={r10_dyn_blocked}/{len(r10_dyn_runners)}",
+        ))
+
+        # NC-28: ANSI-C $'...' and locale $"..." quoting fail closed
+        r10_ansi_runners = {
+            "ansi_c_git": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b"$'git' push origin HEAD:evil\n"
+            ),
+            "ansi_c_hex_git": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b"$'\\x67\\x69\\x74' push origin HEAD:evil\n"
+            ),
+            "ansi_c_env_S": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b"env $'-S' \"git push origin HEAD:evil\"\n"
+            ),
+            "locale_dq_git": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'$"git" push origin HEAD:evil\n'
+            ),
+        }
+        r10_ansi_blocked = 0
+        for rname, rbytes in r10_ansi_runners.items():
+            rp = os.path.join(tmp, f"r10a_{rname}.sh")
+            _write_file(rp, rbytes, mode=0o755)
+            if not verify_gate_manifest(m_valid, groot, runner_script=rp)["ok"]:
+                r10_ansi_blocked += 1
+        checks.append((
+            "NC-28 ansi_c_and_locale_quoting_fail_closed",
+            r10_ansi_blocked == len(r10_ansi_runners),
+            f"blocked={r10_ansi_blocked}/{len(r10_ansi_runners)}",
+        ))
+
     passed = sum(1 for _, ok, _ in checks if ok)
     for name, ok, detail in checks:
         print(f"[{'PASS' if ok else 'FAIL'}] {name}: {detail}")
-    print(f"SELFTEST SUMMARY: {passed}/{len(checks)} PASS (2 positive + 26 negative controls)")
+    print(f"SELFTEST SUMMARY: {passed}/{len(checks)} PASS (2 positive + 28 negative controls)")
     return 0 if passed == len(checks) else 1
 
 
