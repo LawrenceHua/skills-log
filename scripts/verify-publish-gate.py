@@ -66,7 +66,7 @@ GIT_OPTS_WITH_ARG = frozenset({
     "--super-prefix", "--config-env", "--exec-path",
 })
 WRAPPER_CMDS = frozenset({"builtin", "command", "exec", "nohup", "time", "nice"})
-DYNAMIC_DISPATCH_CMDS = frozenset({"eval", "trap", "alias", "source", "."})
+DYNAMIC_DISPATCH_CMDS = frozenset({"eval", "trap", "alias", "source", ".", "declare", "typeset"})
 SHELL_EXEC_CMDS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "ash", "eval"})
 ALLOWED_VAR_CMD_HEADS = frozenset({
     "$GIT_BIN", "${GIT_BIN}",
@@ -360,7 +360,7 @@ def _join_backslash_continuations(
 
         _, in_sq, in_dq, _, _ = frames[-1]
         if esc:
-            buf += ln[:-1] + ("" if in_dq else " ")
+            buf += ln[:-1]
         elif in_sq or in_dq or len(frames) > 1:
             buf += ln + "\n"
         else:
@@ -663,7 +663,41 @@ def _split_shell_words(cmd: str) -> list[tuple[str, str]]:
     return words
 
 
+def _strip_backslash_newlines(cmd: str) -> str:
+    if "\\\n" not in cmd:
+        return cmd
+    out: list[str] = []
+    in_sq = False
+    in_dq = False
+    i = 0
+    n = len(cmd)
+    while i < n:
+        ch = cmd[i]
+        if in_sq:
+            out.append(ch)
+            if ch == "'":
+                in_sq = False
+            i += 1
+            continue
+        if ch == "\\" and i + 1 < n:
+            if cmd[i + 1] == "\n":
+                i += 2
+                continue
+            out.append(ch)
+            out.append(cmd[i + 1])
+            i += 2
+            continue
+        if ch == "'" and not in_dq:
+            in_sq = True
+        elif ch == '"':
+            in_dq = not in_dq
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
 def _extract_cmdsubst_bodies(cmd: str) -> list[str]:
+    cmd = _strip_backslash_newlines(cmd)
     bodies: list[str] = []
     in_sq = False
     in_dq = False
@@ -740,6 +774,17 @@ def _extract_cmdsubst_bodies(cmd: str) -> list[str]:
                 elif fkind != "brace" and c == "#" and (j == i + 2 or cmd[j - 1].isspace() or cmd[j - 1] in ";|&()"):
                     while j < n and cmd[j] != "\n":
                         j += 1
+                    continue
+                elif (
+                    fkind != "brace"
+                    and c == "<"
+                    and j + 1 < n
+                    and cmd[j + 1] == "<"
+                    and not (j + 2 < n and cmd[j + 2] == "<")
+                    and not (j > i + 2 and cmd[j - 1] == "<")
+                ):
+                    bodies.append("<<HEREDOC_IN_CMDSUBST>>")
+                    j += 2
                     continue
                 elif fkind == "brace":
                     if c == "{":
@@ -1172,10 +1217,14 @@ def _is_allowed_bin_var_rhs(var_name: str, unq_rhs: str) -> bool:
 
 
 def _segment_has_dynamic_dispatch(cmd: str, _depth: int = 0) -> bool:
+    cmd = _strip_backslash_newlines(cmd)
     if GIT_CONFIG_ENV_RE.search(cmd) or _has_unquoted_ansi_or_locale_quote(cmd):
         return True
     words = _split_shell_words(cmd)
     if words:
+        for raw_w, _unq_w in words:
+            if (raw_w.endswith("<<") and not raw_w.endswith("<<<")) or raw_w.endswith("<<-"):
+                return True
         for _raw_w, unq_w in words:
             m_cv = ASSIGN_WORD_RE.match(unq_w)
             if m_cv:
@@ -1200,13 +1249,12 @@ def _segment_has_dynamic_dispatch(cmd: str, _depth: int = 0) -> bool:
             if "$" in head and head not in ALLOWED_VAR_CMD_HEADS:
                 return True
             base_head = os.path.basename(head)
-            if base_head in SHELL_EXEC_CMDS:
+            if base_head in SHELL_EXEC_CMDS or base_head in DYNAMIC_DISPATCH_CMDS:
                 return True
-            if base_head in ("declare", "typeset", "local"):
+            if base_head in ("local", "export"):
                 for _aw_raw, aw_unq in argv[i + 1 :]:
-                    if aw_unq == "--":
-                        break
-                    if aw_unq.startswith("-") and aw_unq != "-" and "n" in aw_unq[1:]:
+                    lhs = aw_unq.split("=", 1)[0]
+                    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", lhs):
                         return True
             protected_vars = ALLOWED_BIN_VAR_TARGETS.keys() | ALLOWED_BIN_OVERRIDE_VARS
             if base_head in BIN_MUTATOR_CMDS:
@@ -1215,6 +1263,10 @@ def _segment_has_dynamic_dispatch(cmd: str, _depth: int = 0) -> bool:
                     if base_arg in protected_vars:
                         return True
             elif base_head == "printf":
+                if i + 1 < len(argv):
+                    p0 = argv[i + 1][1]
+                    if p0.startswith("-") or "$" in p0 or "`" in p0:
+                        return True
                 j = i + 1
                 while j < len(argv):
                     pw = argv[j][1]
@@ -1237,6 +1289,7 @@ def _segment_has_dynamic_dispatch(cmd: str, _depth: int = 0) -> bool:
 
 
 def _segment_is_git_push(cmd: str, _depth: int = 0) -> bool:
+    cmd = _strip_backslash_newlines(cmd)
     words = _split_shell_words(cmd)
     if not words:
         return False
@@ -2837,10 +2890,55 @@ def run_selftest() -> int:
             f"blocked={r13_blocked}/{len(r13_runners)}",
         ))
 
+        # NC-33: Dynamic declare/local options, unmatched-quote heredocs, and split-token backslash-newline fail closed
+        r14_runners = {
+            "dynamic_declare_opt": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'a=n\ndeclare -$a r=GIT_BIN\nr=/tmp/evil\n'
+            ),
+            "dynamic_local_opt": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'f() { a=n; local -$a r=GIT_BIN; r=/tmp/evil; }\n'
+            ),
+            "cmdsubst_split_heredoc_unmatched_dq": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'echo $(cat <\\\n<EOF\n"\nEOF\neval pwn\n)\n'
+            ),
+            "cmdsubst_heredoc_unmatched_dq": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'echo $(cat <<EOF\n"\nEOF\neval pwn\n)\n'
+            ),
+            "toplevel_heredoc_unmatched_dq": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'cat <<EOF\n"\nEOF\ngit push origin HEAD:evil\n'
+            ),
+            "split_token_git_push": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'gi\\\nt push origin HEAD:evil\n'
+            ),
+        }
+        r14_blocked = 0
+        for rname, rbytes in r14_runners.items():
+            rp = os.path.join(tmp, f"r14_{rname}.sh")
+            _write_file(rp, rbytes, mode=0o755)
+            if not verify_gate_manifest(m_valid, groot, runner_script=rp)["ok"]:
+                r14_blocked += 1
+        checks.append((
+            "NC-33 dynamic_declare_local_and_quoted_heredoc_fail_closed",
+            r14_blocked == len(r14_runners),
+            f"blocked={r14_blocked}/{len(r14_runners)}",
+        ))
+
     passed = sum(1 for _, ok, _ in checks if ok)
     for name, ok, detail in checks:
         print(f"[{'PASS' if ok else 'FAIL'}] {name}: {detail}")
-    print(f"SELFTEST SUMMARY: {passed}/{len(checks)} PASS (2 positive + 32 negative controls)")
+    print(f"SELFTEST SUMMARY: {passed}/{len(checks)} PASS (2 positive + 33 negative controls)")
     return 0 if passed == len(checks) else 1
 
 
