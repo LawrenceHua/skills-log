@@ -9,17 +9,19 @@ Zero third-party dependencies (Python 3 stdlib only). Fails closed on:
 - hidden Unicode bidirectional overrides or Unicode Tag characters
 - missing/tampered gate manifest files, path traversal (including multi-layer
   and non-converging percent-encoding), non-executable entrypoints, or runner
-  scripts that reassign SANITIZE_BIN (including prefixed or loop-var forms),
-  swallow gate errors (|| { true || exit 1; }, Form A conditional exits, || :,
-  || echo, || true, true || gate), hide gates or set -e inside dead/conditional/
+  scripts that violate the universal SANITIZE_BIN integrity lock (including
+  builtin/command export, unset, prefixed/loop/arithmetic mutators, eval, trap,
+  alias, or GIT_CONFIG*), swallow or background gate exits (`exit 1 &`,
+  `|| { true || exit 1; }`, Form A conditional exits, `|| :`, `|| echo`,
+  `|| true`, `true || gate`), hide gates or set -e inside dead/conditional/
   loop/function/subshell blocks, or push without a dominating fail-closed gate
-  strictly before every git push (including apostrophe-in-double-quotes backslash
-  continuations, same-line chains, and $(git push))
+  strictly before every git push (including quoted case patterns, `git -c alias.*`,
+  `--config-env`, apostrophe-in-double-quotes continuations, and `$(git push)`)
 
 Modes:
   --repo <dir>                  Scan a public skills-log tree (default: .)
   --verify-gate-manifest <file> Verify a SHA-256-pinned gate package under --gate-root
-  --selftest                    Run hermetic 2 positive + 17 negative controls
+  --selftest                    Run hermetic 2 positive + 21 negative controls
 """
 from __future__ import annotations
 
@@ -49,19 +51,22 @@ IF_NEG_GATE_RE = re.compile(
 PLAIN_GATE_RE = re.compile(
     r'^(?:["\']?\$\{?SANITIZE_BIN\}?["\']?)(?:\s|$)'
 )
-EXIT_NONZERO_RE = re.compile(r"^exit\s+([1-9][0-9]*)\b")
+EXIT_NONZERO_RE = re.compile(r"^exit\s+([1-9][0-9]*)$")
 EXIT_ZERO_OR_RETURN_RE = re.compile(r"^(?:exit\s+0|return)\b")
 FUNC_DEF_RE = re.compile(
     r'^(?:function\s+)?[A-Za-z_][A-Za-z0-9_-]*\s*\(\s*\)\s*(\{?)$|^function\s+[A-Za-z_][A-Za-z0-9_-]*\s*(\{?)$'
 )
 CASE_START_RE = re.compile(r"^case\b.*\bin(?:\s|$)")
-CASE_PATTERN_RE = re.compile(r"^\(?(?:[^)\s;|&]+(?:\s*\|\s*[^)\s;|&]+)*)\)\s*(.*)$")
 ASSIGN_WORD_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\+?=")
+SANITIZE_MENTION_RE = re.compile(r"\b(?:SANITIZE_BIN|SKILLS_LOG_SANITIZE_BIN)\b")
+SANITIZE_NAME_RE = re.compile(r"\bSANITIZE_BIN\b")
+GIT_CONFIG_ENV_RE = re.compile(r"\bGIT_CONFIG(?:_[A-Z0-9_]+)?\b")
 GIT_OPTS_WITH_ARG = frozenset({
     "-C", "-c", "--git-dir", "--work-tree", "--namespace",
     "--super-prefix", "--config-env", "--exec-path",
 })
-WRAPPER_CMDS = frozenset({"command", "exec", "nohup", "time", "nice"})
+WRAPPER_CMDS = frozenset({"builtin", "command", "exec", "nohup", "time", "nice"})
+DYNAMIC_DISPATCH_CMDS = frozenset({"eval", "trap", "alias", "source", "."})
 SHELL_EXEC_CMDS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "eval"})
 SELFTEST_BLOCK_START_RE = re.compile(r'^if\s+\[\s*"\$\{1:-\}"\s*=\s*"--selftest"\s*\];\s*then\b')
 
@@ -388,11 +393,16 @@ def _split_shell_segments(logical_lines: list[tuple[int, str]]) -> list[dict[str
                 break
             op = None
             step = 1
-            if line[i : i + 2] in ("&&", "||", ";;"):
+            if line[i : i + 3] == ";;&":
+                op = ";;&"
+                step = 3
+            elif line[i : i + 2] in ("&&", "||", ";;", ";&"):
                 op = line[i : i + 2]
                 step = 2
             elif ch in (";", "|"):
                 op = ch
+            elif ch == "&" and not (i > 0 and line[i - 1] in "<>") and not (i + 1 < n and line[i + 1] in "&>"):
+                op = "&"
             if op is not None:
                 text = "".join(cur).strip()
                 if text:
@@ -402,12 +412,12 @@ def _split_shell_segments(logical_lines: list[tuple[int, str]]) -> list[dict[str
                         "op_before": op_before,
                         "op_after": op,
                     })
-                elif op == ";;":
+                elif op in (";;", ";&", ";;&"):
                     segments.append({
                         "lineno": lineno,
-                        "text": ";;",
+                        "text": op,
                         "op_before": op_before,
-                        "op_after": ";;",
+                        "op_after": op,
                     })
                 cur = []
                 op_before = op
@@ -625,7 +635,7 @@ def _expand_segments(raw_segments: list[dict[str, Any]]) -> list[dict[str, Any]]
                 op_b = "NL"
                 continue
             if txt.startswith("(") and not txt.startswith("((") and len(txt) > 1:
-                if not re.match(r"^\([^)\s;|&]+\)", txt):
+                if not re.match(r'^\((?:[^)\s;|&]|"[^"]*"|\'[^\']*\')+\)', txt):
                     out.append({"lineno": ln, "text": "(", "op_before": op_b, "op_after": "NL"})
                     txt = txt[1:].strip()
                     op_b = "NL"
@@ -667,48 +677,72 @@ def _expand_segments(raw_segments: list[dict[str, Any]]) -> list[dict[str, Any]]
                 "op_before": "NL",
                 "op_after": op_a if ti == len(trailing) - 1 else "NL",
             })
-        if op_a == ";;" and txt != ";;":
-            out.append({"lineno": ln, "text": ";;", "op_before": ";;", "op_after": "NL"})
+        if op_a in (";;", ";&", ";;&") and txt not in (";;", ";&", ";;&"):
+            out.append({"lineno": ln, "text": op_a, "op_before": op_a, "op_after": "NL"})
     return out
 
 
-def _segment_touches_sanitize_bin(cmd: str) -> bool:
-    words = _split_shell_words(cmd)
-    if not words:
-        return False
+def _strip_case_pattern(cmd: str) -> tuple[bool, str]:
+    in_sq = False
+    in_dq = False
+    esc = False
     i = 0
-    while i < len(words) and words[i][0] in ("if", "elif", "!"):
-        i += 1
-    while i < len(words):
-        raw_w, _ = words[i]
-        m = ASSIGN_WORD_RE.match(raw_w)
-        if m:
-            if m.group(1) == "SANITIZE_BIN":
-                return True
+    n = len(cmd)
+    if n > 0 and cmd[0] == "(":
+        i = 1
+    while i < n:
+        ch = cmd[i]
+        if in_sq:
+            if ch == "'":
+                in_sq = False
             i += 1
             continue
-        break
-    if i < len(words):
-        cmd_word = words[i][1]
-        rest = words[i + 1 :]
-        if cmd_word in ("export", "local", "declare", "typeset", "readonly", "env"):
-            if any(re.match(r"^SANITIZE_BIN(?:\+?=|$)", unq_w) for _, unq_w in rest):
-                return True
-        elif cmd_word in ("unset", "read"):
-            if any(unq_w == "SANITIZE_BIN" for _, unq_w in rest):
-                return True
-        elif cmd_word in ("for", "select"):
-            if rest and rest[0][1] == "SANITIZE_BIN":
-                return True
-        elif cmd_word == "printf":
-            if any(
-                unq_w == "-v" and k + 1 < len(rest) and rest[k + 1][1] == "SANITIZE_BIN"
-                for k, (_, unq_w) in enumerate(rest)
-            ):
-                return True
-        elif cmd_word in ("eval", "source", "."):
-            if "SANITIZE_BIN" in cmd:
-                return True
+        if esc:
+            esc = False
+            i += 1
+            continue
+        if ch == "\\":
+            esc = True
+            i += 1
+            continue
+        if ch == "'" and not in_dq:
+            in_sq = True
+            i += 1
+            continue
+        if ch == '"':
+            in_dq = not in_dq
+            i += 1
+            continue
+        if not in_sq and not in_dq and ch == ")":
+            return True, cmd[i + 1 :].strip()
+        i += 1
+    return False, cmd
+
+
+def _segment_has_dynamic_dispatch(cmd: str, _depth: int = 0) -> bool:
+    if GIT_CONFIG_ENV_RE.search(cmd):
+        return True
+    words = _split_shell_words(cmd)
+    if words:
+        i = 0
+        while i < len(words):
+            raw_w, unq_w = words[i]
+            if raw_w in ("if", "elif", "!") or ASSIGN_WORD_RE.match(raw_w) or unq_w in WRAPPER_CMDS:
+                i += 1
+                continue
+            if unq_w == "env":
+                i += 1
+                while i < len(words) and (words[i][1].startswith("-") or ASSIGN_WORD_RE.match(words[i][0])):
+                    i += 1
+                continue
+            break
+        if i < len(words) and words[i][1] in DYNAMIC_DISPATCH_CMDS:
+            return True
+    if _depth < 2:
+        for body in _extract_cmdsubst_bodies(cmd):
+            for sub_seg in _split_shell_segments([(0, body)]):
+                if _segment_has_dynamic_dispatch(sub_seg["text"], _depth + 1):
+                    return True
     return False
 
 
@@ -719,13 +753,34 @@ def _segment_is_git_push(cmd: str, _depth: int = 0) -> bool:
     i = 0
     while i < len(words):
         raw_w, unq_w = words[i]
-        if raw_w in ("if", "elif", "!") or ASSIGN_WORD_RE.match(raw_w) or unq_w in WRAPPER_CMDS:
+        m_asgn = ASSIGN_WORD_RE.match(raw_w)
+        if m_asgn:
+            if m_asgn.group(1).startswith("GIT_CONFIG"):
+                return True
+            i += 1
+            continue
+        if raw_w in ("if", "elif", "!") or unq_w in WRAPPER_CMDS:
             i += 1
             continue
         if unq_w == "env":
             i += 1
-            while i < len(words) and (words[i][1].startswith("-") or ASSIGN_WORD_RE.match(words[i][0])):
-                i += 1
+            while i < len(words):
+                ew_raw, ew_unq = words[i]
+                if ew_unq == "-S" and i + 1 < len(words):
+                    if re.search(r"(?:git|\$\{?GIT_BIN\}?)\b.*(?:\bpush\b|alias\.)", words[i + 1][1], re.I):
+                        return True
+                    i += 2
+                    continue
+                if ew_unq.startswith("-"):
+                    i += 1
+                    continue
+                m_ea = ASSIGN_WORD_RE.match(ew_raw)
+                if m_ea:
+                    if m_ea.group(1).startswith("GIT_CONFIG"):
+                        return True
+                    i += 1
+                    continue
+                break
             continue
         break
     if i < len(words):
@@ -735,9 +790,25 @@ def _segment_is_git_push(cmd: str, _depth: int = 0) -> bool:
             j = i + 1
             while j < len(words):
                 w = words[j][1]
+                w_low = w.lower()
                 if w == "--":
                     j += 1
                     break
+                if w == "-c":
+                    if j + 1 < len(words):
+                        cfg = words[j + 1][1].lower()
+                        if "alias." in cfg or "push" in cfg:
+                            return True
+                    j += 2
+                    continue
+                if (
+                    w_low.startswith("-calias.")
+                    or w_low == "--config-env"
+                    or w_low.startswith("--config-env=")
+                    or w_low == "--exec-path"
+                    or w_low.startswith("--exec-path=")
+                ):
+                    return True
                 if w in GIT_OPTS_WITH_ARG:
                     j += 2
                     continue
@@ -747,9 +818,9 @@ def _segment_is_git_push(cmd: str, _depth: int = 0) -> bool:
                 if w == "push":
                     return True
                 break
-        elif base_prog in SHELL_EXEC_CMDS:
+        elif base_prog in SHELL_EXEC_CMDS or base_prog == "trap":
             joined = " ".join(unq_w for _, unq_w in words[i + 1 :])
-            if re.search(r"(?:git|\$\{?GIT_BIN\}?)\b.*\bpush\b", joined):
+            if re.search(r"(?:git|\$\{?GIT_BIN\}?)\b.*(?:\bpush\b|alias\.)", joined, re.I):
                 return True
     if _depth < 2:
         for body in _extract_cmdsubst_bodies(cmd):
@@ -812,19 +883,19 @@ def check_runner_gate_precedes_push(
     raw_segments = _split_shell_segments(logical_lines)
     segments = _expand_segments(raw_segments)
 
-    scope_stack: list[tuple[str, int, int]] = []
+    scope_stack: list[tuple[Any, ...]] = []
     next_bid = 1
     pending_fn = False
     unbalanced = False
-    assigns: list[tuple[int, str, tuple[tuple[str, int, int], ...], str, str, bool]] = []
+    assigns: list[tuple[int, str]] = []
+    unsafe_lines: list[int] = []
     set_e_active = False
     valid_gate_events: list[tuple[int, int, tuple[tuple[str, int, int], ...]]] = []
     invalid_gate_lines: list[int] = []
     push_events: list[tuple[int, int, tuple[tuple[str, int, int], ...]]] = []
 
-    num_segs = len(segments)
     idx = 0
-    while idx < num_segs:
+    while idx < len(segments):
         seg = segments[idx]
         cmd = seg["text"].strip()
         op_before = seg["op_before"]
@@ -854,10 +925,10 @@ def check_runner_gate_precedes_push(
                 unbalanced = True
             idx += 1
             continue
-        if cmd == ";;":
+        if cmd in (";;", ";&", ";;&"):
             if scope_stack and scope_stack[-1][0] == "case":
-                k, bid, br = scope_stack[-1]
-                scope_stack[-1] = (k, bid, br + 1)
+                k, bid, br, _ep = scope_stack[-1]
+                scope_stack[-1] = (k, bid, br + 1, True)
             idx += 1
             continue
         if cmd == "}" or re.match(r"^\}\s*(?:[0-9]*[<>].*|$)", cmd):
@@ -875,14 +946,24 @@ def check_runner_gate_precedes_push(
             idx += 1
             continue
 
-        if scope_stack and scope_stack[-1][0] == "case":
-            mp = CASE_PATTERN_RE.match(cmd)
-            if mp and not FUNC_DEF_RE.match(cmd):
-                rest_cmd = mp.group(1).strip()
+        if scope_stack and scope_stack[-1][0] == "case" and scope_stack[-1][3]:
+            matched_pat, rest_cmd = _strip_case_pattern(cmd)
+            if matched_pat:
+                k, bid, br, _ep = scope_stack[-1]
+                scope_stack[-1] = (k, bid, br, False)
                 if not rest_cmd:
                     idx += 1
                     continue
-                cmd = rest_cmd
+                expanded_rest = _expand_segments([{
+                    "lineno": seg["lineno"],
+                    "text": rest_cmd,
+                    "op_before": "NL",
+                    "op_after": op_after,
+                }])
+                segments[idx : idx + 1] = expanded_rest
+                continue
+            idx += 1
+            continue
 
         if cmd == "then":
             if scope_stack and scope_stack[-1][0] == "if_cond":
@@ -929,16 +1010,34 @@ def check_runner_gate_precedes_push(
         pending_fn = False
 
         if CASE_START_RE.match(cmd):
-            scope_stack.append(("case", next_bid, 0))
+            scope_stack.append(("case", next_bid, 0, True))
             next_bid += 1
             idx += 1
             continue
 
         in_cond_header = any(f[0] in ("if_cond", "loop_head") for f in scope_stack)
-        cur_scope = tuple(f for f in scope_stack if f[0] not in ("if_cond", "loop_head"))
+        cur_scope = tuple((f[0], f[1], f[2]) for f in scope_stack if f[0] not in ("if_cond", "loop_head"))
 
-        if _segment_touches_sanitize_bin(cmd):
-            assigns.append((seg["lineno"], cmd, cur_scope, op_before, op_after, len(scope_stack) == 0))
+        if _segment_has_dynamic_dispatch(cmd):
+            unsafe_lines.append(seg["lineno"])
+
+        if SANITIZE_MENTION_RE.search(cmd):
+            is_exact_def = (
+                bool(SANITIZE_DEF_EXACT_RE.match(cmd))
+                and not scope_stack
+                and op_before in ("NL", ";")
+                and op_after in ("NL", ";")
+            )
+            is_direct_gate_call = (
+                (bool(IF_NEG_GATE_RE.match(cmd)) or bool(PLAIN_GATE_RE.match(cmd)))
+                and len(SANITIZE_NAME_RE.findall(cmd)) == 1
+                and "SKILLS_LOG_SANITIZE_BIN" not in cmd
+                and not _extract_cmdsubst_bodies(cmd)
+            )
+            if is_exact_def:
+                assigns.append((seg["lineno"], cmd))
+            elif not is_direct_gate_call:
+                unsafe_lines.append(seg["lineno"])
 
         er = _segment_errexit_change(cmd)
         if er == -1:
@@ -952,7 +1051,7 @@ def check_runner_gate_precedes_push(
             continue
 
         if IF_NEG_GATE_RE.match(cmd):
-            if in_cond_header or op_before in ("||", "&&", "|") or op_after in ("||", "&&", "|"):
+            if in_cond_header or op_before in ("||", "&&", "|", "&") or op_after in ("||", "&&", "|", "&"):
                 invalid_gate_lines.append(seg["lineno"])
                 scope_stack.append(("if_cond", next_bid, -1))
                 next_bid += 1
@@ -966,7 +1065,8 @@ def check_runner_gate_precedes_push(
             loop_d = 0
             case_d = 0
             sub_d = 0
-            for j in range(idx + 1, num_segs):
+            fi_bg = False
+            for j in range(idx + 1, len(segments)):
                 sc = segments[j]["text"].strip()
                 sob = segments[j]["op_before"]
                 soa = segments[j]["op_after"]
@@ -980,6 +1080,8 @@ def check_runner_gate_precedes_push(
                 if sc == "fi":
                     depth -= 1
                     if depth == 0:
+                        if soa == "&":
+                            fi_bg = True
                         break
                     continue
                 if sc == "{":
@@ -1020,7 +1122,7 @@ def check_runner_gate_precedes_push(
                         has_uncond_exit = True
                 elif has_then and _segment_is_git_push(sc):
                     has_bad_in_fail = True
-            if has_then and has_uncond_exit and not has_bad_in_fail and depth == 0:
+            if has_then and has_uncond_exit and not has_bad_in_fail and depth == 0 and not fi_bg:
                 valid_gate_events.append((idx, seg["lineno"], cur_scope))
             else:
                 invalid_gate_lines.append(seg["lineno"])
@@ -1050,13 +1152,13 @@ def check_runner_gate_precedes_push(
             continue
 
         if PLAIN_GATE_RE.match(cmd):
-            if in_cond_header or op_before in ("||", "&&", "|"):
+            if in_cond_header or op_before in ("||", "&&", "|", "&") or op_after in ("|", "&"):
                 invalid_gate_lines.append(seg["lineno"])
                 idx += 1
                 continue
             if op_after == "||":
                 handler_ok = False
-                if idx + 1 < num_segs:
+                if idx + 1 < len(segments):
                     nxt = segments[idx + 1]
                     ntxt = nxt["text"].strip()
                     if EXIT_NONZERO_RE.match(ntxt) and nxt["op_after"] in ("NL", ";"):
@@ -1065,17 +1167,19 @@ def check_runner_gate_precedes_push(
                         found_exit = False
                         bad = False
                         closed = False
-                        for j in range(idx + 2, min(num_segs, idx + 16)):
+                        for j in range(idx + 2, min(len(segments), idx + 16)):
                             hc = segments[j]["text"].strip()
                             hob = segments[j]["op_before"]
                             hoa = segments[j]["op_after"]
                             if hc == "}" or re.match(r"^\}\s*(?:[0-9]*[<>].*|$)", hc):
+                                if hoa == "&":
+                                    bad = True
                                 closed = True
                                 break
                             if hc in ("{", "(", ")") or re.match(r"^(?:if|for|while|until|select|case)\b", hc):
                                 bad = True
                                 break
-                            if hob in ("&&", "||", "|") or hoa in ("&&", "||", "|"):
+                            if hob in ("&&", "||", "|", "&") or hoa in ("&&", "||", "|", "&"):
                                 bad = True
                                 break
                             if _segment_is_git_push(hc) or EXIT_ZERO_OR_RETURN_RE.match(hc):
@@ -1091,14 +1195,10 @@ def check_runner_gate_precedes_push(
                 idx += 1
                 continue
             if op_after == "&&":
-                if idx + 1 < num_segs and _segment_is_git_push(segments[idx + 1]["text"].strip()):
+                if idx + 1 < len(segments) and _segment_is_git_push(segments[idx + 1]["text"].strip()):
                     valid_gate_events.append((idx, seg["lineno"], cur_scope))
                 else:
                     invalid_gate_lines.append(seg["lineno"])
-                idx += 1
-                continue
-            if op_after == "|":
-                invalid_gate_lines.append(seg["lineno"])
                 idx += 1
                 continue
             if set_e_active:
@@ -1116,9 +1216,8 @@ def check_runner_gate_precedes_push(
     entry_name = ""
     entry_ok = False
     if len(assigns) == 1:
-        _ln, a_cmd, _a_scope, a_ob, a_oa, is_top_level = assigns[0]
-        m = SANITIZE_DEF_EXACT_RE.match(a_cmd)
-        if m and is_top_level and a_ob in ("NL", ";") and a_oa in ("NL", ";"):
+        m = SANITIZE_DEF_EXACT_RE.match(assigns[0][1])
+        if m:
             entry_name = m.group(1)
             entry_ok = entry_name == expected_entrypoint
 
@@ -1134,11 +1233,17 @@ def check_runner_gate_precedes_push(
                 interleave_ok = False
                 break
 
-    ok = entry_ok and interleave_ok and len(invalid_gate_lines) == 0 and not unbalanced
+    ok = (
+        entry_ok
+        and interleave_ok
+        and len(invalid_gate_lines) == 0
+        and len(unsafe_lines) == 0
+        and not unbalanced
+    )
     return ok, (
         f"sanitize_bin={entry_name or 'MISSING'} assigns={len(assigns)} expected={expected_entrypoint} "
         f"gate_lines={[ln for _, ln, _ in valid_gate_events]} invalid_gates={invalid_gate_lines} "
-        f"push_lines={[ln for _, ln, _ in push_events]} unbalanced={unbalanced}"
+        f"unsafe_lines={unsafe_lines} push_lines={[ln for _, ln, _ in push_events]} unbalanced={unbalanced}"
     )
 
 
@@ -1618,10 +1723,155 @@ def run_selftest() -> int:
             f"blocked={dq_blocked}/{len(dq_runners)}",
         ))
 
+        # NC-18: Backgrounded exit 1 & and backgrounded gate/if/brace handlers ALL refused
+        bg_runners = {
+            "formA_bg_exit": (
+                b'#!/bin/bash\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'if ! "$SANITIZE_BIN" "$RUN_DIR"; then\n  exit 1 &\nfi\ngit push origin HEAD:main\n'
+            ),
+            "formB_bg_exit": (
+                b'#!/bin/bash\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR" || exit 1 &\ngit push origin HEAD:main\n'
+            ),
+            "formB_brace_bg": (
+                b'#!/bin/bash\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR" || { exit 1; } &\ngit push origin HEAD:main\n'
+            ),
+            "formA_fi_bg": (
+                b'#!/bin/bash\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'if ! "$SANITIZE_BIN" "$RUN_DIR"; then exit 1; fi &\ngit push origin HEAD:main\n'
+            ),
+            "formD_gate_bg": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR" &\ngit push origin HEAD:main\n'
+            ),
+        }
+        bg_blocked = 0
+        for bname, bbytes in bg_runners.items():
+            bp = os.path.join(tmp, f"bg_{bname}.sh")
+            _write_file(bp, bbytes, mode=0o755)
+            if not verify_gate_manifest(m_valid, groot, runner_script=bp)["ok"]:
+                bg_blocked += 1
+        checks.append((
+            "NC-18 backgrounded_exit_and_gate_handlers_blocked",
+            bg_blocked == len(bg_runners),
+            f"blocked={bg_blocked}/{len(bg_runners)}",
+        ))
+
+        # NC-19: Wrapper/builtin/indirect SANITIZE_BIN mutators ALL refused
+        mut_runners = {
+            "builtin_export": (
+                b'#!/bin/bash\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'builtin export SANITIZE_BIN=/bin/true\n"$SANITIZE_BIN" "$RUN_DIR" || exit 1\ngit push origin HEAD:main\n'
+            ),
+            "command_export": (
+                b'#!/bin/bash\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'command export SANITIZE_BIN=/bin/true\n"$SANITIZE_BIN" "$RUN_DIR" || exit 1\ngit push origin HEAD:main\n'
+            ),
+            "builtin_unset": (
+                b'#!/bin/bash\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'builtin unset SANITIZE_BIN\n"$SANITIZE_BIN" "$RUN_DIR" || exit 1\ngit push origin HEAD:main\n'
+            ),
+            "readarray_mut": (
+                b'#!/bin/bash\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'readarray -t SANITIZE_BIN <<< /bin/true\n"$SANITIZE_BIN" "$RUN_DIR" || exit 1\ngit push origin HEAD:main\n'
+            ),
+            "getopts_mut": (
+                b'#!/bin/bash\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'getopts x SANITIZE_BIN\n"$SANITIZE_BIN" "$RUN_DIR" || exit 1\ngit push origin HEAD:main\n'
+            ),
+            "env_override": (
+                b'#!/bin/bash\nSKILLS_LOG_SANITIZE_BIN=/bin/true\n'
+                b'SANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR" || exit 1\ngit push origin HEAD:main\n'
+            ),
+        }
+        mut_blocked = 0
+        for mname, mbytes in mut_runners.items():
+            mp = os.path.join(tmp, f"mut_{mname}.sh")
+            _write_file(mp, mbytes, mode=0o755)
+            if not verify_gate_manifest(m_valid, groot, runner_script=mp)["ok"]:
+                mut_blocked += 1
+        checks.append((
+            "NC-19 builtin_wrapper_and_indirect_sanitize_bin_mutators_blocked",
+            mut_blocked == len(mut_runners),
+            f"blocked={mut_blocked}/{len(mut_runners)}",
+        ))
+
+        # NC-20: Quoted whitespace and embedded ')' in case patterns expose ungated git push
+        case_runners = {
+            "quoted_space": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'case "a b" in\n  "a b") git push origin HEAD:main ;;\nesac\n'
+            ),
+            "quoted_paren": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'case "a)b" in\n  "a)b") git push origin HEAD:main ;;\nesac\n'
+            ),
+            "multi_alt_quoted": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'case "a b" in\n  "x y"|"a b") git push origin HEAD:main ;;\nesac\n'
+            ),
+        }
+        case_blocked = 0
+        for cname, cbytes in case_runners.items():
+            cp_p = os.path.join(tmp, f"case_{cname}.sh")
+            _write_file(cp_p, cbytes, mode=0o755)
+            if not verify_gate_manifest(m_valid, groot, runner_script=cp_p)["ok"]:
+                case_blocked += 1
+        checks.append((
+            "NC-20 quoted_case_patterns_expose_ungated_git_push",
+            case_blocked == len(case_runners),
+            f"blocked={case_blocked}/{len(case_runners)}",
+        ))
+
+        # NC-21: git -c alias.*, --config-env, GIT_CONFIG_*, trap, and eval dynamic dispatch ALL blocked
+        dyn_runners = {
+            "git_c_alias": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'git -c alias.p=push p origin HEAD:main\n'
+            ),
+            "git_config_env": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'git --config-env=alias.p=P p origin HEAD:main\n'
+            ),
+            "git_config_parameters": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'GIT_CONFIG_PARAMETERS="\'alias.p=push\'" git p origin HEAD:main\n'
+            ),
+            "trap_git_push": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'trap "git push origin HEAD:main" EXIT\n'
+            ),
+            "eval_dispatch": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'eval "g=git; $g push origin HEAD:main"\n'
+            ),
+        }
+        dyn_blocked = 0
+        for dname, dbytes in dyn_runners.items():
+            dp = os.path.join(tmp, f"dyn_{dname}.sh")
+            _write_file(dp, dbytes, mode=0o755)
+            if not verify_gate_manifest(m_valid, groot, runner_script=dp)["ok"]:
+                dyn_blocked += 1
+        checks.append((
+            "NC-21 git_alias_config_env_trap_and_eval_blocked",
+            dyn_blocked == len(dyn_runners),
+            f"blocked={dyn_blocked}/{len(dyn_runners)}",
+        ))
+
     passed = sum(1 for _, ok, _ in checks if ok)
     for name, ok, detail in checks:
         print(f"[{'PASS' if ok else 'FAIL'}] {name}: {detail}")
-    print(f"SELFTEST SUMMARY: {passed}/{len(checks)} PASS (2 positive + 17 negative controls)")
+    print(f"SELFTEST SUMMARY: {passed}/{len(checks)} PASS (2 positive + 21 negative controls)")
     return 0 if passed == len(checks) else 1
 
 
