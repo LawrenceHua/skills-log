@@ -76,7 +76,20 @@ ALLOWED_VAR_CMD_HEADS = frozenset({
     "$REAL_CLAUDE_BIN", "${REAL_CLAUDE_BIN}",
     "$CODEX_BIN", "${CODEX_BIN}",
 })
-CURATOR_VAR_NAMES = frozenset({"AGY_BIN", "OLLAMA_BIN", "REAL_CLAUDE_BIN", "CODEX_BIN"})
+ALLOWED_BIN_VAR_TARGETS: dict[str, str] = {
+    "AGY_BIN": "agy",
+    "REAL_CLAUDE_BIN": "claude",
+    "CODEX_BIN": "codex",
+    "OLLAMA_BIN": "ollama",
+    "GIT_BIN": "git",
+}
+ALLOWED_BIN_OVERRIDE_VARS: frozenset[str] = frozenset(
+    f"SKILLS_LOG_{name}" for name in ALLOWED_BIN_VAR_TARGETS
+)
+BIN_MUTATOR_CMDS = frozenset({
+    "unset", "read", "mapfile", "readarray", "getopts",
+    "declare", "local", "typeset", "readonly", "export", "for", "select",
+})
 REDIR_OP_ONLY_RE = re.compile(
     r"^(?:(?:[0-9]+|\{[A-Za-z_][A-Za-z0-9_]*\})?(?:<<<|<<-|<<|>>|>\||<>|<&|>&|[<>])|&>>?)$"
 )
@@ -611,7 +624,10 @@ def _extract_cmdsubst_bodies(cmd: str) -> list[str]:
             in_dq = not in_dq
             i += 1
             continue
-        if ch == "$" and i + 1 < n and cmd[i + 1] == "(":
+        if (
+            (ch == "$" and i + 1 < n and cmd[i + 1] == "(")
+            or (not in_dq and ch in ("<", ">") and i + 1 < n and cmd[i + 1] == "(")
+        ):
             frames: list[list[Any]] = [[False, False, 1]]
             s_esc = False
             j = i + 2
@@ -655,6 +671,8 @@ def _extract_cmdsubst_bodies(cmd: str) -> list[str]:
                 bodies.append(cmd[i + 2 : j - 1])
                 i = j
                 continue
+            bodies.append(cmd[i + 2 :])
+            break
         if ch == "`":
             j = i + 1
             b_esc = False
@@ -670,6 +688,8 @@ def _extract_cmdsubst_bodies(cmd: str) -> list[str]:
                 bodies.append(cmd[i + 1 : j])
                 i = j + 1
                 continue
+            bodies.append(cmd[i + 1 :])
+            break
         i += 1
     return bodies
 
@@ -1008,17 +1028,44 @@ def _has_unquoted_ansi_or_locale_quote(cmd: str) -> bool:
     return False
 
 
+def _is_allowed_bin_var_rhs(var_name: str, unq_rhs: str) -> bool:
+    exp = ALLOWED_BIN_VAR_TARGETS.get(var_name)
+    if not exp:
+        return False
+    if unq_rhs in (f"${var_name}", f"${{{var_name}}}"):
+        return True
+    safe_path = rf"(?:(?:\$(?:HOME|HERE)|\$\{{(?:HOME|HERE)\}})/)?(?:[A-Za-z0-9._/@+-]+/)*{re.escape(exp)}"
+    if re.fullmatch(safe_path, unq_rhs):
+        return True
+    env_name = f"SKILLS_LOG_{var_name}"
+    m_fb = re.fullmatch(rf"\$\{{{re.escape(env_name)}:-([^\n]+)\}}", unq_rhs)
+    if m_fb:
+        fb = m_fb.group(1)
+        if re.fullmatch(safe_path, fb):
+            return True
+        cmd_v_pat = rf"\$\(command\s+-v\s+{re.escape(exp)}\s*\|\|\s*printf\s+(?:'%s'|%s)\s+{safe_path}\)"
+        if re.fullmatch(cmd_v_pat, fb):
+            return True
+    return False
+
+
 def _segment_has_dynamic_dispatch(cmd: str, _depth: int = 0) -> bool:
     if GIT_CONFIG_ENV_RE.search(cmd) or _has_unquoted_ansi_or_locale_quote(cmd):
         return True
     words = _split_shell_words(cmd)
     if words:
-        for raw_w, unq_w in words:
-            m_cv = ASSIGN_WORD_RE.match(raw_w)
-            if m_cv and m_cv.group(1) in CURATOR_VAR_NAMES:
-                rhs = unq_w.split("=", 1)[1]
-                if re.search(r"(?:^|[/\s])(?:git|eval|trap|alias|env|exec|sh|bash|zsh)\b", rhs):
+        for _raw_w, unq_w in words:
+            m_cv = ASSIGN_WORD_RE.match(unq_w)
+            if m_cv:
+                var_name = m_cv.group(1)
+                if var_name in ALLOWED_BIN_OVERRIDE_VARS:
                     return True
+                if var_name in ALLOWED_BIN_VAR_TARGETS:
+                    if "+=" in unq_w[: m_cv.end()]:
+                        return True
+                    rhs = unq_w.split("=", 1)[1]
+                    if not _is_allowed_bin_var_rhs(var_name, rhs):
+                        return True
         argv, i, flags = _unwrap_command_head(words)
         if flags["git_config_env"] or flags["suspicious_env_s"] or flags["unknown_wrapper_flag"]:
             return True
@@ -1030,8 +1077,27 @@ def _segment_has_dynamic_dispatch(cmd: str, _depth: int = 0) -> bool:
                 return True
             if "$" in head and head not in ALLOWED_VAR_CMD_HEADS:
                 return True
-    if _depth < 2:
-        for body in _extract_cmdsubst_bodies(cmd):
+            base_head = os.path.basename(head)
+            protected_vars = ALLOWED_BIN_VAR_TARGETS.keys() | ALLOWED_BIN_OVERRIDE_VARS
+            if base_head in BIN_MUTATOR_CMDS:
+                for _aw_raw, aw_unq in argv[i + 1 :]:
+                    base_arg = aw_unq.split("=", 1)[0].rstrip("+")
+                    if base_arg in protected_vars:
+                        return True
+            elif base_head == "printf":
+                j = i + 1
+                while j < len(argv):
+                    pw = argv[j][1]
+                    if pw == "-v" and j + 1 < len(argv) and argv[j + 1][1] in protected_vars:
+                        return True
+                    if pw.startswith("-v") and pw[2:] in protected_vars:
+                        return True
+                    j += 1
+    bodies = _extract_cmdsubst_bodies(cmd)
+    if bodies:
+        if _depth >= 2:
+            return True
+        for body in bodies:
             for sub_seg in _split_shell_segments([(0, body)]):
                 if _segment_has_dynamic_dispatch(sub_seg["text"], _depth + 1):
                     return True
@@ -1086,10 +1152,21 @@ def _segment_is_git_push(cmd: str, _depth: int = 0) -> bool:
             if re.search(r"(?:git|\$\{?GIT_BIN\}?)\b.*(?:\bpush\b|alias\.)", joined, re.I):
                 return True
         elif prog in ALLOWED_VAR_CMD_HEADS and prog not in ("$SANITIZE_BIN", "${SANITIZE_BIN}"):
-            if any(unq_w == "push" for _, unq_w in argv[i + 1 :]):
-                return True
-    if _depth < 2:
-        for body in _extract_cmdsubst_bodies(cmd):
+            for _, unq_w in argv[i + 1 :]:
+                w_low = unq_w.lower()
+                if (
+                    unq_w == "-c"
+                    or unq_w.startswith("-c")
+                    or "alias." in w_low
+                    or re.search(r"\bpush\b", unq_w, re.I)
+                    or re.search(r"(?:^|[\s;|&/\"'`])(?:git|\$\{?GIT_BIN\}?)(?:$|[\s;|&\"'`])", unq_w, re.I)
+                ):
+                    return True
+    bodies = _extract_cmdsubst_bodies(cmd)
+    if bodies:
+        if _depth >= 2:
+            return True
+        for body in bodies:
             for sub_seg in _split_shell_segments([(0, body)]):
                 if _segment_is_git_push(sub_seg["text"], _depth + 1):
                     return True
@@ -2444,10 +2521,95 @@ def run_selftest() -> int:
             f"blocked={r10_ansi_blocked}/{len(r10_ansi_runners)}",
         ))
 
+        # NC-29: Deep command-substitution nesting (depth >= 2) and process substitution fail closed
+        r11_depth_runners = {
+            "deep_git_push": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'echo $(echo $(echo $(git push origin HEAD:evil)))\n'
+            ),
+            "deep_eval": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'echo $(echo $(echo $(eval "git push origin HEAD:evil")))\n'
+            ),
+            "procsubst_in_git_push": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'cat <(git push origin HEAD:evil)\n'
+            ),
+            "procsubst_out_eval": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'tee >(eval "git push origin HEAD:evil")\n'
+            ),
+        }
+        r11_depth_blocked = 0
+        for rname, rbytes in r11_depth_runners.items():
+            rp = os.path.join(tmp, f"r11d_{rname}.sh")
+            _write_file(rp, rbytes, mode=0o755)
+            if not verify_gate_manifest(m_valid, groot, runner_script=rp)["ok"]:
+                r11_depth_blocked += 1
+        checks.append((
+            "NC-29 deep_cmdsubst_and_procsubst_fail_closed",
+            r11_depth_blocked == len(r11_depth_runners),
+            f"blocked={r11_depth_blocked}/{len(r11_depth_runners)}",
+        ))
+
+        # NC-30: Strict bin-var positive allowlist and curator-bin argument guards fail closed
+        r11_bin_runners = {
+            "agy_bin_to_git_bin_alias": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'AGY_BIN=$GIT_BIN\n"$AGY_BIN" -c alias.p=push p origin HEAD:evil\n'
+            ),
+            "agy_bin_to_dash": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'AGY_BIN=dash\n"$AGY_BIN" -c "git push origin HEAD:evil"\n'
+            ),
+            "claude_bin_to_python3": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'REAL_CLAUDE_BIN=python3\n"$REAL_CLAUDE_BIN" -c "import os"\n'
+            ),
+            "skills_log_agy_override": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'SKILLS_LOG_AGY_BIN=dash\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+            ),
+            "quoted_env_codex_ksh": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'env "CODEX_BIN=ksh" "$CODEX_BIN" -c "git push origin HEAD:evil"\n'
+            ),
+            "printf_v_ollama_dash": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'printf -v OLLAMA_BIN dash\n'
+            ),
+            "curator_var_direct_dash_c_arg": (
+                b'#!/bin/bash\nset -e\nSANITIZE_BIN="${SKILLS_LOG_SANITIZE_BIN:-$HERE/sanitize-gate.sh}"\n'
+                b'"$SANITIZE_BIN" "$RUN_DIR"\ngit push origin HEAD:main\n'
+                b'"$AGY_BIN" -c "git push origin HEAD:evil"\n'
+            ),
+        }
+        r11_bin_blocked = 0
+        for rname, rbytes in r11_bin_runners.items():
+            rp = os.path.join(tmp, f"r11b_{rname}.sh")
+            _write_file(rp, rbytes, mode=0o755)
+            if not verify_gate_manifest(m_valid, groot, runner_script=rp)["ok"]:
+                r11_bin_blocked += 1
+        checks.append((
+            "NC-30 strict_bin_var_allowlist_and_curator_args_fail_closed",
+            r11_bin_blocked == len(r11_bin_runners),
+            f"blocked={r11_bin_blocked}/{len(r11_bin_runners)}",
+        ))
+
     passed = sum(1 for _, ok, _ in checks if ok)
     for name, ok, detail in checks:
         print(f"[{'PASS' if ok else 'FAIL'}] {name}: {detail}")
-    print(f"SELFTEST SUMMARY: {passed}/{len(checks)} PASS (2 positive + 28 negative controls)")
+    print(f"SELFTEST SUMMARY: {passed}/{len(checks)} PASS (2 positive + 30 negative controls)")
     return 0 if passed == len(checks) else 1
 
 
