@@ -1,6 +1,40 @@
 {
-  "updated": "2026-12-26",
+  "updated": "2026-12-27",
   "weeks": [
+    {
+      "week": "2026-W52",
+      "date": "2026-12-27",
+      "skills": [
+        {
+          "name": "cross-family-dual-verifier-loop",
+          "slug": "cross-family-dual-verifier-loop",
+          "description": "Run non-trivial engineering, security, UI, and media changes through a cross-family builder and dual-verifier loop with a five-anchor handoff packet, Retina DPR-2 multimodal visual defect capture, archive-first workspace teardown, and fail-closed retired-model alias refusal.",
+          "useFor": "Running multi-model coding and UI verification loops that catch both code bugs and rendered visual defects without self-grading or lost diffs.",
+          "path": "skills/cross-family-dual-verifier-loop"
+        },
+        {
+          "name": "adversarial-parser-and-runtime-invariants",
+          "slug": "adversarial-parser-and-runtime-invariants",
+          "description": "Apply eleven production-hardened invariants across recursive transforms, auth and batching, DOM/URL/ZIP/PNG security, streaming body and JSON depth limits, concurrent refund conservation, monotonic HTTP deadlines, FFmpeg thread caps, reasoning-model token floors, and narrow mobile CSS grids, each paired with a failing negative control.",
+          "useFor": "Hardening parsers, authenticated APIs, billing rollbacks, HTTP clients, FFmpeg pipelines, reasoning-model wrappers, and mobile calendar grids with negative-control tests.",
+          "path": "skills/adversarial-parser-and-runtime-invariants"
+        },
+        {
+          "name": "tiered-quality-audit-and-trace-training",
+          "slug": "tiered-quality-audit-and-trace-training",
+          "description": "Audit an automated system across six weighted quality axes including Good-vs-Bad Data, enforce immutable per-pillar floors without composite rounding, escalate from zero-cost deterministic checks to models only on regressions, and promote agent lessons only on zero-regression before-and-after trace proof.",
+          "useFor": "Keeping recurring agent quality audits zero-cost when healthy, catching stale or corrupt data, and promoting learned lessons only with proven zero-regression lift.",
+          "path": "skills/tiered-quality-audit-and-trace-training"
+        },
+        {
+          "name": "proof-first-technical-demo-reel",
+          "slug": "proof-first-technical-demo-reel",
+          "description": "Plan, capture, animate, and gate a short vertical (9:16) technical or build-in-public demo reel so it proves a real run instead of showing static slides, using real-capture-first framing, a seven-beat proof arc, a half-resolution animatic pre-gate, and sixteen non-advisory pass/fail checks.",
+          "useFor": "Turning a real software or agent run into a 9:16 technical demo reel with readable terminal captures, honest stats, and hard visual/audio QA gates.",
+          "path": "skills/proof-first-technical-demo-reel"
+        }
+      ]
+    },
     {
       "week": "2026-W52",
       "date": "2026-12-26",
@@ -2584,6 +2618,11 @@
     },
     {
       "date": "2026-12-26",
+      "week": "2026-W52",
+      "outcome": "qualified-delta"
+    },
+    {
+      "date": "2026-12-27",
       "week": "2026-W52",
       "outcome": "qualified-delta"
     }

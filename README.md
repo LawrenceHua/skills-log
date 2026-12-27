@@ -38,6 +38,15 @@ tools: if your assistant doesn't have a native skills system, just paste
 the relevant `SKILL.md` into the conversation and say "follow this
 methodology."
 
+## December 27, 2026: dual-verifier loops, adversarial runtime invariants, tiered quality audits and proof-first demo reels
+
+| Skill | What it does | Use it for |
+| --- | --- | --- |
+| [`cross-family-dual-verifier-loop`](skills/cross-family-dual-verifier-loop/SKILL.md) | Pairs a builder with two independent cross-family verifiers using a five-anchor handoff packet, Retina DPR-2 multimodal visual checks, archive-first workspace teardown and retired-model alias refusal | Running multi-model engineering and UI verification loops without self-grading, missed visual defects or lost diffs |
+| [`adversarial-parser-and-runtime-invariants`](skills/adversarial-parser-and-runtime-invariants/SKILL.md) | Enforces eleven production invariants across recursive DAG transforms, auth/batch limits, DOM/URL/ZIP/PNG security, streaming 413/JSON depth caps, refund-epoch conservation, monotonic HTTP deadlines, FFmpeg thread caps, reasoning-model token floors and mobile 7-column grids | Hardening parsers, APIs, billing rollbacks, HTTP/media pipelines and reasoning-model clients with failing negative controls |
+| [`tiered-quality-audit-and-trace-training`](skills/tiered-quality-audit-and-trace-training/SKILL.md) | Scores six weighted axes including Good-vs-Bad Data with immutable per-pillar floors, runs zero-cost deterministic checks before escalating to models on regressions and gates learned lessons on zero-regression trace lift | Running zero-LLM-cost routine health audits, catching stale or corrupt data and evolving agent prompts without silent regressions |
+| [`proof-first-technical-demo-reel`](skills/proof-first-technical-demo-reel/SKILL.md) | Captures a real software or agent run first, structures a seven-beat proof arc, gates a half-resolution animatic before final spend and enforces sixteen hard pass/fail gates bound by file hash | Building short 9:16 technical demo and build-in-public reels that prove real execution instead of showing static slides |
+
 ## December 26, 2026: live functional checks, model sunsets, endpoint abuse and motion libraries
 
 | Skill | What it does | Use it for |
