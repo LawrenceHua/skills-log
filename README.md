@@ -38,6 +38,14 @@ tools: if your assistant doesn't have a native skills system, just paste
 the relevant `SKILL.md` into the conversation and say "follow this
 methodology."
 
+## December 28, 2026: privacy-policy code audits, Colab GPU burst guards and founder readiness scorecards
+
+| Skill | What it does | Use it for |
+| --- | --- | --- |
+| [`privacy-policy-recipient-audit`](skills/privacy-policy-recipient-audit/SKILL.md) | Compares all repos covered by a privacy policy at their live commits plus a headless-browser network pass against visible policy prose, triages mismatches, audits exact fields and fallback chains and pins regression tests with stale-explanation detection | Auditing a privacy policy against live app, server and website code before store submissions or after adding AI providers, maps, analytics or CDN assets |
+| [`colab-compute-unit-gpu-burst`](skills/colab-compute-unit-gpu-burst/SKILL.md) | Routes ephemeral GPU workloads onto included Google Colab Compute Units ahead of paid hourly overflow with fail-closed auth preflight, an immutable-snapshot ToS and flag-injection tripwire, detached lease execution and a periodic reaper | Bursting short ML, rendering or evaluation runs onto included Colab Compute Units safely from an agent without leaking secrets or orphaning GPUs |
+| [`product-founder-readiness-audit`](skills/product-founder-readiness-audit/SKILL.md) | Runs a read-only, SSRF-safe public audit of a product umbrella across live pages, API health and store/catalog probes on a 100-point trust, founder-attribution and proof rubric backed by negative controls | Checking whether a public product site and linked APIs credibly present both the product and its founder before a launch, fundraising or outreach push |
+
 ## December 27, 2026: dual-verifier loops, adversarial runtime invariants, tiered quality audits and proof-first demo reels
 
 | Skill | What it does | Use it for |

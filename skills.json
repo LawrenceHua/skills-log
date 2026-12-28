@@ -1,6 +1,33 @@
 {
-  "updated": "2026-12-27",
+  "updated": "2026-12-28",
   "weeks": [
+    {
+      "week": "2026-W53",
+      "date": "2026-12-28",
+      "skills": [
+        {
+          "name": "privacy-policy-recipient-audit",
+          "slug": "privacy-policy-recipient-audit",
+          "description": "Compare every codebase covered by a privacy policy at its live commit plus a headless-browser network pass against the visible policy text, triage mismatches into real, harmless, or switched-off calls, audit exact fields and fallback chains, and pin regression tests with stale-explanation detection.",
+          "useFor": "Auditing a privacy policy against live app, server, and website code before store submissions or after adding AI providers, analytics, maps, or third-party assets.",
+          "path": "skills/privacy-policy-recipient-audit"
+        },
+        {
+          "name": "colab-compute-unit-gpu-burst",
+          "slug": "colab-compute-unit-gpu-burst",
+          "description": "Route ephemeral GPU training, rendering, and evaluation jobs onto included Google Colab Compute Units ahead of paid hourly cloud overflow using fail-closed auth preflight, an immutable-snapshot ToS and flag-injection tripwire, detached lease execution, and a periodic external reaper.",
+          "useFor": "Bursting short ML, rendering, or evaluation jobs onto included Google Colab Compute Units safely from an agent without leaking secrets, violating notebook terms, or orphaning remote GPUs.",
+          "path": "skills/colab-compute-unit-gpu-burst"
+        },
+        {
+          "name": "product-founder-readiness-audit",
+          "slug": "product-founder-readiness-audit",
+          "description": "Run a read-only, SSRF-safe public audit of a product umbrella across live pages, API health, and store/catalog probes scored on a 100-point rubric covering infrastructure trust, homepage founder attribution, and verifiable proof signals, backed by negative controls.",
+          "useFor": "Checking whether a public product site and its linked APIs credibly present both the product and its founder to first-time visitors, partners, or investors before a launch or outreach push.",
+          "path": "skills/product-founder-readiness-audit"
+        }
+      ]
+    },
     {
       "week": "2026-W52",
       "date": "2026-12-27",
@@ -2624,6 +2651,11 @@
     {
       "date": "2026-12-27",
       "week": "2026-W52",
+      "outcome": "qualified-delta"
+    },
+    {
+      "date": "2026-12-28",
+      "week": "2026-W53",
       "outcome": "qualified-delta"
     }
   ]
