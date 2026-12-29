@@ -38,6 +38,18 @@ tools: if your assistant doesn't have a native skills system, just paste
 the relevant `SKILL.md` into the conversation and say "follow this
 methodology."
 
+## December 29, 2026: review convergence, disjoint fan-out, PR supersession, refusal-storm breakers, truth APIs, skill optimization and design-pattern promotion
+
+| Skill | What it does | Use it for |
+| --- | --- | --- |
+| [`severity-tiered-review-convergence`](skills/severity-tiered-review-convergence/SKILL.md) | Freezes acceptance criteria before round 1, separates hard P0/P1 blockers from P2/P3 residual debt after round 3, caps reviews at 3 full + 2 delta rounds and enforces ten anti-gaming controls | Ending runaway multi-model review loops without letting builders downgrade real bugs or ship on an expired round count |
+| [`disjoint-subagent-fanout-contract`](skills/disjoint-subagent-fanout-contract/SKILL.md) | Freezes shared interfaces, test hooks and an acyclic lock order before parallel dispatch, enforces canonical write-set disjointness, keeps shared wiring with one integrator and runs cross-helper lifecycle tests | Splitting multi-module changes across parallel agent worktrees without merge collisions, broken contracts or mid-flight concurrency bugs |
+| [`superseded-pr-premerge-check`](skills/superseded-pr-premerge-check/SKILL.md) | Audits the full open PR queue with `git merge-tree --write-tree`, preserves unique hunks and commit ancestry, checks sibling conflicts and near-term expiries, pins `--match-head-commit` and checks live bytes against git | Merging branches in multi-agent repos with overlapping open PRs without losing unique fixes or shipping deployed drift |
+| [`refusal-storm-circuit-breaker`](skills/refusal-storm-circuit-breaker/SKILL.md) | Writes two-phase requested-vs-observed receipts, separates quota/config/transient circuit states, coalesces blocked demand, fences half-open probes and flags refusal storms and model-attribution gaps | Stopping quota-exhausted or misconfigured model backends from generating thousands of refused runs and corrupting audit telemetry |
+| [`bounded-agent-truth-api`](skills/bounded-agent-truth-api/SKILL.md) | Exposes one read-only, loopback-pinned, scope-fenced `< 12 KB` status and artifact contract over HTTP, CLI and MCP with `as_of` freshness stamps, redaction counts and honest tri-state health | Giving multiple agents fast shared orientation without dumping raw dashboard payloads or leaking restricted scopes |
+| [`text-space-skill-optimization`](skills/text-space-skill-optimization/SKILL.md) | Stages skill edits off live paths with step-size clipping, a rejected-edit buffer, a 3-way train/val/sealed-test split, Pareto selection, offline friction consolidation and corpus annealing | Improving agent `SKILL.md` files and routing accuracy without prompt drift, validation overfitting or broken YAML frontmatter |
+| [`verified-design-pattern-promotion`](skills/verified-design-pattern-promotion/SKILL.md) | Taps before/after artifact hashes, attaches witness evidence manifests for non-static checks, replays the before baseline, requires cross-family lift and deduplicates promoted rules by four-field hash | Turning proven UI and UX upgrades into a compounding reusable craft library instead of saving unverified design opinions |
+
 ## December 28, 2026: privacy-policy code audits, Colab GPU burst guards and founder readiness scorecards
 
 | Skill | What it does | Use it for |

@@ -1,6 +1,61 @@
 {
-  "updated": "2026-12-28",
+  "updated": "2026-12-29",
   "weeks": [
+    {
+      "week": "2026-W53",
+      "date": "2026-12-29",
+      "skills": [
+        {
+          "name": "severity-tiered-review-convergence",
+          "slug": "severity-tiered-review-convergence",
+          "description": "Stop multi-model code review loops from running endlessly without lowering safety bars by freezing acceptance criteria before round 1, separating hard P0/P1 blockers from P2/P3 residual debt after round 3, capping rounds at 5 (3 full + 2 delta), and enforcing ten anti-gaming controls.",
+          "useFor": "Ending runaway multi-agent code review loops while preventing builders from downgrading real bugs or shipping on an expired round budget.",
+          "path": "skills/severity-tiered-review-convergence"
+        },
+        {
+          "name": "disjoint-subagent-fanout-contract",
+          "slug": "disjoint-subagent-fanout-contract",
+          "description": "Make parallel coding-agent fan-out safe beyond non-overlapping files by freezing shared interfaces, test hooks, and an acyclic lock order before dispatch, verifying canonical write-set disjointness on briefs and returned diffs, keeping cross-cutting files with one integrator, and running cross-helper lifecycle tests before closing findings.",
+          "useFor": "Splitting multi-module refactors or bug burn-downs across parallel subagent worktrees without merge collisions, broken types, or mid-flight concurrency bugs.",
+          "path": "skills/disjoint-subagent-fanout-contract"
+        },
+        {
+          "name": "superseded-pr-premerge-check",
+          "slug": "superseded-pr-premerge-check",
+          "description": "Audit the full open pull-request queue before merging any branch by proving supersession mechanically with git merge-tree, preserving unique hunks and commit ancestry, checking sibling conflicts and near-term expiries, pinning the verified head SHA, and confirming live deployed bytes match git.",
+          "useFor": "Merging branches safely in busy or multi-agent repositories with overlapping open PRs without losing unique fixes or shipping deployed drift.",
+          "path": "skills/superseded-pr-premerge-check"
+        },
+        {
+          "name": "refusal-storm-circuit-breaker",
+          "slug": "refusal-storm-circuit-breaker",
+          "description": "Stop quota-exhausted or misconfigured model backends from generating thousands of wasted refusal runs and corrupting audit logs by writing two-phase requested-vs-observed receipts, separating quota/config/transient circuit states, coalescing blocked demand, fencing half-open probes, and flagging refusal storms in telemetry.",
+          "useFor": "Hardening multi-model orchestrators and worker pools against 429 retry storms, exit-78 CLI mismatches, concurrent recovery probe races, and missing model attribution.",
+          "path": "skills/refusal-storm-circuit-breaker"
+        },
+        {
+          "name": "bounded-agent-truth-api",
+          "slug": "bounded-agent-truth-api",
+          "description": "Design a shared, read-only, scope-fenced status and artifact endpoint (HTTP, CLI, and MCP) so multiple AI agents orient in under 12 KB instead of dumping huge dashboard payloads or running redundant probes, with mandatory freshness timestamps, redaction counts, and honest tri-state health.",
+          "useFor": "Giving multiple agents fast, context-bounded orientation across projects and services without leaking restricted scopes or mistaking unknown status for healthy.",
+          "path": "skills/bounded-agent-truth-api"
+        },
+        {
+          "name": "text-space-skill-optimization",
+          "slug": "text-space-skill-optimization",
+          "description": "Improve reusable AI-agent SKILL.md files safely using staged text-space optimization with step-size clipping, a persisted rejected-edit buffer, a three-way train/val/sealed-test split, Pareto frontier selection, offline friction consolidation, and corpus annealing before any atomic live swap.",
+          "useFor": "Iteratively improving agent skills and routing catalogs without live-file mutation, validation overfitting, prompt bloat, or colliding trigger descriptions.",
+          "path": "skills/text-space-skill-optimization"
+        },
+        {
+          "name": "verified-design-pattern-promotion",
+          "slug": "verified-design-pattern-promotion",
+          "description": "Turn verified UI, visual, and UX improvements into a compounding reusable design-pattern library by tapping before/after artifact hashes, attaching witness evidence manifests for non-static checks, replaying the before baseline, requiring cross-family lift, and deduplicating promoted rules by four-field hash.",
+          "useFor": "Building an evidence-backed design craft library across pages, apps, decks, and videos without saving unproven opinions or skipping non-static visual checks.",
+          "path": "skills/verified-design-pattern-promotion"
+        }
+      ]
+    },
     {
       "week": "2026-W53",
       "date": "2026-12-28",
@@ -2655,6 +2710,11 @@
     },
     {
       "date": "2026-12-28",
+      "week": "2026-W53",
+      "outcome": "qualified-delta"
+    },
+    {
+      "date": "2026-12-29",
       "week": "2026-W53",
       "outcome": "qualified-delta"
     }
