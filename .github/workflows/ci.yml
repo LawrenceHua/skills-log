@@ -8,10 +8,9 @@ on:
 
 jobs:
   verify:
-    # GitHub-hosted, deliberately: this repository is PUBLIC, and the estate
-    # runner provisioner refuses to register a self-hosted runner for a public
-    # repository ("refusing persistent self-hosted execution of forkable
-    # code"). Hosted minutes are free for public repositories.
+    # GitHub-hosted, deliberately: this repository is PUBLIC, and self-hosted
+    # runners are never registered for public forkable code. Hosted minutes are
+    # free for public repositories.
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -39,3 +38,8 @@ jobs:
       #   (delete description: from a frontmatter block)        -> exit 1 missing
       - name: Check the skills index against the tree
         run: node scripts/validate-skills.mjs
+
+      - name: Verify publish hygiene and gate contract
+        run: |
+          python3 -B scripts/verify-publish-gate.py --selftest
+          python3 -B scripts/verify-publish-gate.py --repo .
