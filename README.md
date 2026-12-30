@@ -38,6 +38,15 @@ tools: if your assistant doesn't have a native skills system, just paste
 the relevant `SKILL.md` into the conversation and say "follow this
 methodology."
 
+## December 30, 2026: streaming encrypted cloud tiering, split-brain-safe failover, deliverable SLO audits and binary SHA parity
+
+| Skill | What it does | Use it for |
+| --- | --- | --- |
+| [`streaming-encrypted-cloud-tiering`](skills/streaming-encrypted-cloud-tiering/SKILL.md) | Reclaims allowlisted regenerable caches first, streams copy-on-write snapshot-screened cold directories straight to encrypted cloud storage with zero local staging, promotes `.partial` uploads manifest-first and hydrates verified copies on demand | Offloading large cold directories to encrypted cloud storage on a low-disk machine without filling the root volume or losing integrity checks |
+| [`split-brain-safe-cloud-failover`](skills/split-brain-safe-cloud-failover/SKILL.md) | Routes local automations across five tiers with a real Compare-and-Swap lease authority, HMAC-signed hold mirrors, zero-HTTP scale-to-zero workers, primary reconnection quiescing and strict non-retry on `UNKNOWN` outward effects | Keeping unattended automations resilient to workstation outages without split-brain double execution, stale halt bypasses or error-to-paid escalation |
+| [`deliverable-slo-wiring-audit`](skills/deliverable-slo-wiring-audit/SKILL.md) | Classifies HTTP endpoints, scheduled jobs, multi-CLI MCP configs, local indexes and output pipelines into four strict SLO states at zero LLM cost with passwd-anchored boundary checks and all-age open-gate scanning | Catching dead secondary-CLI MCP configs, log-redirection mismatches, stale downstream artifacts and aged-out open approval gates behind green dashboards |
+| [`binary-sha-parity-atomic-app-sync`](skills/binary-sha-parity-atomic-app-sync/SKILL.md) | Embeds a clean-tree-only `BUILD_GIT_SHA` sentinel in compiled desktop binaries, builds pre-commit `git bundle` releases inside an ephemeral remote disk image before advancing `main`, fast-mirrors verified bundles and defers relaunch during active playback | Keeping a native desktop app and local backend at exact commit parity across machines without dirty build stamps, behind-window lag or disruptive restarts |
+
 ## December 29, 2026: review convergence, disjoint fan-out, PR supersession, refusal-storm breakers, truth APIs, skill optimization and design-pattern promotion
 
 | Skill | What it does | Use it for |

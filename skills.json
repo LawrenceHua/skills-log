@@ -1,6 +1,40 @@
 {
-  "updated": "2026-12-29",
+  "updated": "2026-12-30",
   "weeks": [
+    {
+      "week": "2026-W53",
+      "date": "2026-12-30",
+      "skills": [
+        {
+          "name": "streaming-encrypted-cloud-tiering",
+          "slug": "streaming-encrypted-cloud-tiering",
+          "description": "Keep low-headroom machines out of disk danger by reclaiming allowlisted regenerable caches first, streaming snapshot-screened cold directories straight to encrypted cloud storage with zero local staging bloat, promoting .partial uploads atomically with manifest sidecars, and hydrating verified copies on demand.",
+          "useFor": "Offloading large cold directories to encrypted cloud storage on a low-disk machine without filling the root volume or losing integrity checks.",
+          "path": "skills/streaming-encrypted-cloud-tiering"
+        },
+        {
+          "name": "split-brain-safe-cloud-failover",
+          "slug": "split-brain-safe-cloud-failover",
+          "description": "Keep unattended local automations resilient when your primary machine goes offline or runs low on disk/swap by routing workloads across five explicit tiers with a real Compare-and-Swap lease authority, signed hold mirrors, zero-HTTP scale-to-zero workers, and strict non-retry on ambiguous outward effects.",
+          "useFor": "Designing local-to-cloud failover for personal or small-team automations without split-brain double execution, stale halt bypasses, or accidental paid-cloud escalation.",
+          "path": "skills/split-brain-safe-cloud-failover"
+        },
+        {
+          "name": "deliverable-slo-wiring-audit",
+          "slug": "deliverable-slo-wiring-audit",
+          "description": "Enforce a 99% live deliverable SLO across HTTP services, scheduled jobs, multi-CLI MCP configs, local indexes, and output pipelines using a strict four-state taxonomy, zero-LLM-cost raw-artifact probes, HOME-spoof-resistant boundary checks, and all-age open-gate scanning.",
+          "useFor": "Auditing whether websites, cron jobs, multi-CLI MCP configs, indexes, and multi-stage outputs actually work end to end without fake greens or stale blind spots.",
+          "path": "skills/deliverable-slo-wiring-audit"
+        },
+        {
+          "name": "binary-sha-parity-atomic-app-sync",
+          "slug": "binary-sha-parity-atomic-app-sync",
+          "description": "Keep compiled desktop apps and local backends at exact git-commit parity across multiple machines by embedding a clean-tree-only BUILD_GIT_SHA sentinel in the binary, building pre-commit bundles inside an ephemeral remote disk image before advancing main, fast-mirroring verified bundles, and deferring relaunch during active media playback.",
+          "useFor": "Developing and syncing a local native desktop app across two machines without dirty build stamps, 'updates behind' lag, or disruptive mid-session kills.",
+          "path": "skills/binary-sha-parity-atomic-app-sync"
+        }
+      ]
+    },
     {
       "week": "2026-W53",
       "date": "2026-12-29",
@@ -2715,6 +2749,11 @@
     },
     {
       "date": "2026-12-29",
+      "week": "2026-W53",
+      "outcome": "qualified-delta"
+    },
+    {
+      "date": "2026-12-30",
       "week": "2026-W53",
       "outcome": "qualified-delta"
     }
