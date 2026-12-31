@@ -1,6 +1,33 @@
 {
-  "updated": "2026-12-30",
+  "updated": "2026-12-31",
   "weeks": [
+    {
+      "week": "2026-W53",
+      "date": "2026-12-31",
+      "skills": [
+        {
+          "name": "Mutation Testing for Changed Code",
+          "slug": "mutation-testing-changed-code",
+          "description": "Determine whether a test suite would fail if changed code were wrong by introducing deliberate breaks in copies and running the tests after each break.",
+          "useFor": "mutation testing changed code",
+          "path": "skills/mutation-testing-changed-code"
+        },
+        {
+          "name": "Functional Product Liveness Audit",
+          "slug": "functional-liveness-audit",
+          "description": "Verify that a live product performs its core job, not just that its front page or health endpoint responds, by asking each product a question only a working product can answer and walking pages as a visitor.",
+          "useFor": "functional liveness audit",
+          "path": "skills/functional-liveness-audit"
+        },
+        {
+          "name": "Detached Agent Lane Safety",
+          "slug": "detached-agent-lane-safety",
+          "description": "Prevent silent failures when launching detached or headless multi-agent lanes by isolating process groups, checking sign-in expiry, bounding approvals, separating worktrees, and enforcing non-interactive flags.",
+          "useFor": "detached agent lane safety",
+          "path": "skills/detached-agent-lane-safety"
+        }
+      ]
+    },
     {
       "week": "2026-W53",
       "date": "2026-12-30",
@@ -2754,6 +2781,11 @@
     },
     {
       "date": "2026-12-30",
+      "week": "2026-W53",
+      "outcome": "qualified-delta"
+    },
+    {
+      "date": "2026-12-31",
       "week": "2026-W53",
       "outcome": "qualified-delta"
     }

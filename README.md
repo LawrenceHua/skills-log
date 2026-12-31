@@ -696,3 +696,12 @@ this feed instead of reading the table by hand.
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+### 2026-W53 (2026-12-31)
+
+| Skill | What it does | Use for |
+|---|---|---|
+| [Mutation Testing for Changed Code](skills/mutation-testing-changed-code/SKILL.md) | Determine whether a test suite would fail if changed code were wrong by introducing deliberate breaks in copies and running the tests after each break. | mutation testing changed code |
+| [Functional Product Liveness Audit](skills/functional-liveness-audit/SKILL.md) | Verify that a live product performs its core job, not just that its front page or health endpoint responds, by asking each product a question only a working product can answer and walking pages as a visitor. | functional liveness audit |
+| [Detached Agent Lane Safety](skills/detached-agent-lane-safety/SKILL.md) | Prevent silent failures when launching detached or headless multi-agent lanes by isolating process groups, checking sign-in expiry, bounding approvals, separating worktrees, and enforcing non-interactive flags. | detached agent lane safety |
+
