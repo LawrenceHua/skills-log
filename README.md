@@ -697,6 +697,15 @@ this feed instead of reading the table by hand.
 
 MIT — see [LICENSE](LICENSE).
 
+### 2026-W53 (2027-01-01)
+
+| Skill | What it does | Use for |
+|---|---|---|
+| [Deliverable SLO Audit](skills/deliverable-slo-audit/SKILL.md) | Classify every deliverable as live-working, degraded, owner-held, or unwired using read-only live probes and end-to-end wiring checks; never count reports, exit-0 wrappers, or stale artifacts as passing. | deliverable SLO and wiring audits |
+| [Live Product Check](skills/live-product-check/SKILL.md) | Verify that a deployed product actually performs its core job through public addresses, not just that its front page returns a success status. | post-deploy live product verification |
+| [Multi-CLI Lane Runtime Traps](skills/multi-cli-lane-runtime-traps/SKILL.md) | Avoid recurring process-group, worktree-permission, auth-expiry, approval-hang, and flag traps when launching detached multi-CLI or headless agent lanes. | headless multi-agent lane launch checks |
+| [Test Strength Check](skills/test-strength-check/SKILL.md) | Measure whether tests would fail when changed code is deliberately broken, using mutation testing on changed lines in isolated copies. | mutation-based test strength checks |
+
 ### 2026-W53 (2026-12-31)
 
 | Skill | What it does | Use for |
